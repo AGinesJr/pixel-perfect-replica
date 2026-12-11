@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LiveInterviewError, requestVoiceToken, toTranscriptMsg } from "./live-interview";
+import { buildInterviewPrompt, firstMessageFor, LiveInterviewError, requestVoiceToken, toTranscriptMsg, type VoiceJob } from "./live-interview";
 
 const session = {
   access_token: "test-access-token",
@@ -10,6 +10,33 @@ const session = {
 it("maps final ElevenLabs user and agent messages to the feedback roles", () => {
   expect(toTranscriptMsg({ role: "user", message: "I built SQL reports." })).toEqual({ role: "candidate", text: "I built SQL reports." });
   expect(toTranscriptMsg({ role: "agent", message: "Tell me about a project." })).toEqual({ role: "interviewer", text: "Tell me about a project." });
+});
+
+describe("buildInterviewPrompt", () => {
+  const job: VoiceJob = {
+    title: "Care Coordinator",
+    employer: "Acme Health",
+    level: "Mid-level",
+    required: ["Care coordination"],
+    preferred: [],
+    responsibilities: ["Coordinate patient services"],
+  };
+
+  it("routes the exact opening line through the system prompt override", () => {
+    const prompt = buildInterviewPrompt(job);
+    // ElevenLabs Free plan blocks firstMessage overrides, so the opening
+    // must be instructed inside the system prompt instead.
+    expect(prompt).toContain(`Begin the conversation by speaking this opening exactly as written, before anything else: "${firstMessageFor(job)}"`);
+    expect(firstMessageFor(job)).toContain("Care Coordinator role at Acme Health");
+  });
+
+  it("keeps the job context and interview rules in the prompt", () => {
+    const prompt = buildInterviewPrompt(job);
+    expect(prompt).toContain('"Care Coordinator" (Mid-level) at Acme Health');
+    expect(prompt).toContain("Ask exactly one question at a time");
+    expect(prompt).toContain("- Care coordination");
+    expect(prompt).toContain("- Coordinate patient services");
+  });
 });
 
 describe("requestVoiceToken", () => {
