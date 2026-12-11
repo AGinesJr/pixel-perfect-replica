@@ -2,9 +2,11 @@ import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-ro
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { jobs } from "@/lib/data";
-import { useProgress, type PracticeMode } from "@/lib/progress";
+import { useProgress, canScore, scoreHistoryFor, type PracticeMode } from "@/lib/progress";
+import { UpgradeCta } from "@/components/UpgradeCta";
 import { evaluateApplication } from "@/lib/ai.functions";
 import { jobPayload } from "@/lib/job-payload";
+import { getStoredSession } from "@/lib/supabase";
 
 export const Route = createFileRoute("/apply/$id")({
   loader: ({ params }) => {
@@ -50,11 +52,12 @@ function Apply() {
     e.preventDefault();
     setErr(""); setBusy(true);
     try {
-      const evaluation = await evaluate({ data: { job: jobPayload(job), resume, coverLetter: cover, mode } });
+      const evaluation = await evaluate({ data: { job: jobPayload(job), resume, coverLetter: cover, mode, accessToken: getStoredSession()?.access_token } });
       const id = crypto.randomUUID();
       update((s) => ({
         ...s,
         resume: s.resume || resume,
+        ...(s.plan !== "pro" && !s.freeScoreUsedAt ? { freeScoreUsedAt: new Date().toISOString() } : {}),
         // Always append a distinct application ID. Earlier attempts and their scores remain untouched.
         applications: [
           { id, jobId: job.id, submittedAt: new Date().toISOString(), mode, resume, coverLetter: cover, evaluation },
@@ -72,6 +75,17 @@ function Apply() {
       <Link to="/jobs/$id" params={{ id: job.id }} className="text-sm text-muted-foreground">← Back to job</Link>
       <h1 className="mt-3 text-3xl font-bold">Apply to {job.title}</h1>
       <p className="text-muted-foreground">{job.employer} · {job.location}</p>
+      {ready && !canScore(state) ? (
+        <div className="mt-6 space-y-4">
+          <p className="text-sm leading-6 text-muted-foreground">
+            You have used your free resume score. Fix the gaps from your report, then re-score to see the jump.
+            {scoreHistoryFor(state, job.id).length > 0 && (
+              <> Your scores for this role so far: {scoreHistoryFor(state, job.id).map((h) => h.score).join(" → ")}.</>
+            )}
+          </p>
+          <UpgradeCta feature="Re-scoring" />
+        </div>
+      ) : (
       <form onSubmit={submit} className="mt-6 space-y-5 rounded-lg border bg-card p-6">
         <fieldset className="space-y-3">
           <legend className="font-semibold">Choose your practice mode</legend>
@@ -100,10 +114,11 @@ function Apply() {
         </label>
         {err && <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{err}</p>}
         <button disabled={busy} className="h-11 rounded-md bg-primary px-6 font-semibold text-primary-foreground disabled:opacity-60">
-          {busy ? "Recruiter is reviewing…" : "Submit application"}
+          {busy ? "Recruiter is reviewing…" : "Get my score"}
         </button>
         <p className="text-xs text-muted-foreground">Practice simulation. An AI recruiter scores your application only on job-related evidence. Saved privately in this browser.</p>
       </form>
+      )}
     </div>
   );
 }

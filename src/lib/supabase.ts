@@ -202,6 +202,10 @@ export function reconcileCloudProgress(
       avatarDataUrl: profile ? profile.avatar_data_url : local.avatarDataUrl,
       saved: practice ? practice.saved_jobs : local.saved,
       applications: practice ? practice.applications : local.applications,
+      // Tracker/plan are local-first until cloud columns exist; never drop them on sync.
+      tracker: local.tracker ?? [],
+      plan: local.plan ?? "free",
+      ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     },
     needsRepair: !profile || !practice,
   };

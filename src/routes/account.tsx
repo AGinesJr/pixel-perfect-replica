@@ -143,6 +143,8 @@ function Account() {
       avatarDataUrl: "",
       saved: [],
       applications: [],
+      tracker: [],
+      plan: "free",
     }));
     setProfileNotice("Practice data was removed from this browser. If signed in, cloud deletion is being synced.");
   }

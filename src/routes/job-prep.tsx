@@ -5,6 +5,9 @@ import LiveInterview from "@/components/LiveInterview";
 import type { InterviewMsg, VoiceJob } from "@/lib/live-interview";
 import { useRef, useState } from "react";
 import { interviewFeedback } from "@/lib/ai.functions";
+import { getStoredSession } from "@/lib/supabase";
+import { useProgress } from "@/lib/progress";
+import { UpgradeCta } from "@/components/UpgradeCta";
 
 export const Route = createFileRoute("/job-prep")({
   head: () => ({
@@ -27,6 +30,7 @@ type Feedback = {
 
 
 function JobPrep() {
+  const { state: progress } = useProgress();
   const [title, setTitle] = useState("");
   const [employer, setEmployer] = useState("");
   const [description, setDescription] = useState("");
@@ -107,7 +111,7 @@ function JobPrep() {
     setBusy(true);
     setError("");
     try {
-      const result = await getFeedback({ data: { job, history: transcript.map((message) => ({ role: message.role, text: message.text })) } });
+      const result = await getFeedback({ data: { job, history: transcript.map((message) => ({ role: message.role, text: message.text })), accessToken: getStoredSession()?.access_token } });
       setFeedback(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate feedback. Please try again.");
@@ -173,7 +177,11 @@ function JobPrep() {
               <div><p className="text-sm font-semibold uppercase tracking-wide text-primary">Mock interview</p><h2 className="mt-1 text-2xl font-bold">{job.title}</h2><p className="mt-1 text-sm text-muted-foreground">{job.employer} · AI practice only, not a real employer interview</p></div>
               <button type="button" onClick={reset} className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-semibold hover:bg-muted"><RotateCcw className="h-4 w-4" /> Start over</button>
             </div>
-            <LiveInterview job={voiceJob} scoring={busy} onFinish={(transcript) => void finishInterview(transcript)} onSwitchToManual={() => setError("This interview is voice-only. Retry the live interview to continue.")} voiceOnly />
+            {progress.plan === "pro" ? (
+              <LiveInterview job={voiceJob} scoring={busy} onFinish={(transcript) => void finishInterview(transcript)} onSwitchToManual={() => setError("This interview is voice-only. Retry the live interview to continue.")} voiceOnly />
+            ) : (
+              <div className="mt-5"><UpgradeCta feature="Voice mock interviews" /></div>
+            )}
             {error && <p role="alert" className="mt-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
             {feedback && <div className="mt-6 space-y-4" aria-live="polite">
               <div className="rounded-xl border p-5"><p className="text-sm font-semibold uppercase tracking-wide text-primary">Your interview feedback</p><div className="mt-2 flex flex-wrap items-center gap-4"><div className="grid h-20 w-20 place-items-center rounded-full border-4 border-primary"><div className="text-center"><p className="metric-value font-display text-2xl font-bold leading-none">{feedback.overall}</p><p className="mt-1 text-[10px] text-muted-foreground">/ 100</p></div></div><p className="min-w-[200px] flex-1 text-sm leading-6">{feedback.summary}</p></div></div>

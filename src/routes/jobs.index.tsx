@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { industries, type Job } from "@/lib/data";
 import { searchPracticeJobs } from "@/lib/practice-jobs";
@@ -24,8 +24,8 @@ export const Route = createFileRoute("/jobs/")({
   loaderDeps: ({ search }) => ({ ...search }),
   loader: ({ deps }) => searchPracticeJobs(deps),
   head: () => ({ meta: [
-    { title: "Find practice jobs — Workforce Prep" },
-    { name: "description", content: "Search 10,000+ simulated practice job listings across industries, locations, and experience levels." },
+    { title: "Practice scenarios — Workforce Prep" },
+    { name: "description", content: "Simulated practice scenarios for rehearsal. Real openings live in Search Jobs." },
     { property: "og:title", content: "Find practice jobs — Workforce Prep" },
     { property: "og:description", content: "Search simulated practice listings across the United States." },
   ] }),
@@ -75,8 +75,8 @@ function Jobs() {
 
   return <div className="mx-auto max-w-6xl px-4 py-8">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="text-3xl font-bold">Practice jobs</h1><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Explore fictional job scenarios across industries and career levels. These are simulated postings, not verified live vacancies.</p></div>
-      <span className="rounded-md border bg-muted px-3 py-2 text-sm font-semibold">10,010 practice listings</span>
+      <div><h1 className="text-3xl font-bold">Practice scenarios</h1><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Simulated postings for rehearsal only — not real vacancies. <Link to="/search-jobs" className="font-semibold text-primary hover:underline">Search real jobs</Link> to score your resume against an actual opening.</p></div>
+      <span className="rounded-md border bg-muted px-3 py-2 text-sm font-semibold">Practice material</span>
     </div>
     <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <input value={queryText} onChange={(e) => setQueryText(e.target.value)} placeholder="Job title, skill, company, or keyword" aria-label="Search jobs" className={sel + " min-w-0"} />
