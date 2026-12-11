@@ -16,23 +16,24 @@ export type Database = {
     Tables: {
       practice_data: {
         Row: {
-          applications: Json
+          applications: NonNullable<Json>
           created_at: string
-          saved_jobs: Json
+          saved_jobs: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          applications?: Json
+          applications?: NonNullable<Json>
           created_at?: string
-          saved_jobs?: Json
+          saved_jobs?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
-          applications?: Json
+          applications?: NonNullable<Json>
           created_at?: string
-          saved_jobs?: Json
+          saved_jobs?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -63,6 +64,7 @@ export type Database = {
           updated_at: string
           workplace_type: string
         }
+        ComputedFields: never
         Insert: {
           country_code?: string
           created_at?: string
@@ -127,6 +129,7 @@ export type Database = {
           user_id: string
           zip_code: string
         }
+        ComputedFields: never
         Insert: {
           avatar_data_url?: string
           city?: string
