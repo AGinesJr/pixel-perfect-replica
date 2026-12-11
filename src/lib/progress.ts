@@ -31,6 +31,30 @@ export type Application = {
   interview?: InterviewResult;
 };
 
+export const TRACKER_STAGES = [
+  "Saved",
+  "Applied",
+  "Screening",
+  "Interview",
+  "Offer",
+  "Accepted",
+  "Rejected",
+  "Withdrawn",
+] as const;
+export type TrackerStage = (typeof TRACKER_STAGES)[number];
+
+export type TrackerEntry = {
+  id: string;
+  title: string;
+  company: string;
+  url?: string;
+  stage: TrackerStage;
+  notes?: string;
+  updatedAt: string;
+};
+
+export type Plan = "free" | "pro";
+
 export type ProgressState = {
   name: string;
   resume: string;
@@ -42,6 +66,9 @@ export type ProgressState = {
   avatarDataUrl: string;
   saved: string[];
   applications: Application[];
+  tracker: TrackerEntry[];
+  plan: Plan;
+  freeScoreUsedAt?: string;
 };
 
 const KEY = "workforce-prep-v1";
@@ -56,6 +83,8 @@ const empty: ProgressState = {
   avatarDataUrl: "",
   saved: [],
   applications: [],
+  tracker: [],
+  plan: "free",
 };
 
 function read(): ProgressState {
@@ -178,4 +207,16 @@ export function achievements(s: ProgressState) {
     { name: "Strong performer", desc: "Score 80+ in an interview", done: apps.some((a) => (a.interview?.overall ?? 0) >= 80) },
     { name: "Persistent", desc: "Submit 5 applications", done: apps.length >= 5 },
   ];
+}
+
+/** Free tier gets one resume score; re-scores/voice/tracker are Pro. */
+export function canScore(s: ProgressState): boolean {
+  return s.plan === "pro" || !s.freeScoreUsedAt;
+}
+
+export function scoreHistoryFor(s: ProgressState, jobId: string) {
+  return s.applications
+    .filter((a) => a.jobId === jobId && a.evaluation)
+    .map((a) => ({ submittedAt: a.submittedAt, score: a.evaluation!.score }))
+    .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
 }

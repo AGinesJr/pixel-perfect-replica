@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Award, BriefcaseBusiness, FileText, Lock, MessageSquare } from "lucide-react";
 import { jobs } from "@/lib/data";
-import { useProgress, xpFor, levelFor, achievements } from "@/lib/progress";
+import { useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
+import { UpgradeCta } from "@/components/UpgradeCta";
+import { useState } from "react";
 import { JobCard } from "@/components/JobCard";
-import { RewardedPracticeTip } from "@/components/RewardedPracticeTip";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/dashboard")({
 const status = { interview: "Interview", more_info: "More evidence needed", qualified_not_selected: "Qualified, below simulated threshold", reject: "Required qualification gap" } as const;
 
 function Dashboard() {
-  const { state } = useProgress();
+  const { state, update } = useProgress();
   const xp = xpFor(state);
   const lv = levelFor(xp);
   const ach = achievements(state);
@@ -63,7 +64,6 @@ function Dashboard() {
         <Stat label="Interview sessions" value={completedInterviews} detail="Completed practice sessions" />
       </section>
 
-      <RewardedPracticeTip />
 
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -75,6 +75,17 @@ function Dashboard() {
           <NextAction icon={<FileText className="h-5 w-5" aria-hidden="true" />} number="02" title="Strengthen your resume" detail="Review your resume score, identify gaps, and apply the next recommended fix." to="/profile" action="Open Resume Studio" />
           <NextAction icon={<MessageSquare className="h-5 w-5" aria-hidden="true" />} number="03" title="Practice an answer" detail="Rehearse a role-specific question and use the feedback to try again." to="/job-prep" action="Start interview practice" />
         </div>
+      </section>
+
+
+      <section className="mt-10" aria-labelledby="tracker-heading">
+        <h2 id="tracker-heading" className="text-2xl font-bold">Application tracker</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Track real applications from saved to offer — no spreadsheet.</p>
+        {state.plan !== "pro" ? (
+          <div className="mt-4"><UpgradeCta feature="The application tracker" /></div>
+        ) : (
+          <TrackerBoard state={state} update={update} />
+        )}
       </section>
 
       <div className="mt-9 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -135,4 +146,59 @@ function Stat({ label, value, detail }: { label: string; value: number; detail: 
 
 function NextAction({ icon, number, title, detail, to, action }: { icon: React.ReactNode; number: string; title: string; detail: string; to: "/jobs" | "/profile" | "/job-prep"; action: string }) {
   return <article className="group rounded-xl border border-border bg-card p-5 transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-lg hover:shadow-black/10"><div className="flex items-center justify-between gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary">{icon}</span><span className="font-display text-sm font-semibold tabular-nums text-muted-foreground">{number}</span></div><h3 className="mt-4 text-lg font-semibold">{title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-muted-foreground">{detail}</p><Link to={to} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">{action}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></article>;
+}
+
+function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>["state"]; update: ReturnType<typeof useProgress>["update"] }) {
+  const [title, setTitle] = useState("");
+  const [company, setCompany] = useState("");
+  function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !company.trim()) return;
+    update((s) => ({
+      ...s,
+      tracker: [
+        { id: crypto.randomUUID(), title: title.trim(), company: company.trim(), stage: "Saved" as TrackerStage, updatedAt: new Date().toISOString() },
+        ...s.tracker,
+      ],
+    }));
+    setTitle(""); setCompany("");
+  }
+  return (
+    <div className="mt-4">
+      <form onSubmit={add} className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Job title" maxLength={160} className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
+        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company" maxLength={160} className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
+        <button type="submit" className="h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground">Add to tracker</button>
+      </form>
+      {state.tracker.length === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing tracked yet. Add the first real job you are going after.</p>
+      ) : (
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {TRACKER_STAGES.map((stage) => (
+            <div key={stage} className="rounded-xl border bg-card p-3">
+              <h3 className="text-sm font-semibold">{stage} <span className="text-muted-foreground">({state.tracker.filter((t) => t.stage === stage).length})</span></h3>
+              <div className="mt-2 space-y-2">
+                {state.tracker.filter((t) => t.stage === stage).map((entry) => (
+                  <article key={entry.id} className="rounded-lg border bg-background p-3">
+                    <p className="text-sm font-semibold">{entry.title}</p>
+                    <p className="text-xs text-muted-foreground">{entry.company}</p>
+                    <label className="mt-2 block text-xs text-muted-foreground">
+                      Move to
+                      <select
+                        value={entry.stage}
+                        onChange={(e) => update((s) => ({ ...s, tracker: s.tracker.map((t) => t.id === entry.id ? { ...t, stage: e.target.value as TrackerStage, updatedAt: new Date().toISOString() } : t) }))}
+                        className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
+                      >
+                        {TRACKER_STAGES.map((st) => <option key={st} value={st}>{st}</option>)}
+                      </select>
+                    </label>
+                  </article>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

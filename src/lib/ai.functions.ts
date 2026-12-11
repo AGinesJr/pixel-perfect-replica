@@ -1,5 +1,65 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { checkRateLimit, rateLimitError } from "./rate-limit";
+
+const HOUR = 60 * 60 * 1000;
+
+/** Verifies a Supabase access token server-side. Returns user id or null. */
+async function verifiedUserId(accessToken: string | undefined): Promise<string | null> {
+  if (!accessToken) return null;
+  const url = process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"];
+  const key =
+    process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(`${url.replace(/\/$/, "")}/auth/v1/user`, {
+      headers: { apikey: key, Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { id?: unknown };
+    return typeof body.id === "string" && body.id ? body.id : null;
+  } catch {
+    return null;
+  }
+}
+
+function clientIp(): string {
+  try {
+    const headers = getRequest()?.headers;
+    const forwarded = headers?.get("x-forwarded-for")?.split(",")[0]?.trim();
+    return forwarded || headers?.get("x-real-ip") || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Gate for paid AI calls. Signed-in users get a per-user budget; anonymous
+ * callers (free first score only) get a tight per-IP budget. Interview
+ * endpoints require login outright.
+ */
+async function guardAI(
+  accessToken: string | undefined,
+  opts: { requireLogin: boolean; userLimit: number; anonLimit?: number },
+): Promise<void> {
+  const userId = await verifiedUserId(accessToken);
+  if (userId) {
+    const r = checkRateLimit(`ai:user:${userId}`, opts.userLimit, HOUR);
+    if (!r.allowed) throw rateLimitError(r.retryAfterSeconds);
+    return;
+  }
+  if (opts.requireLogin) {
+    throw new Error("Please sign in to use this feature.");
+  }
+  const r = checkRateLimit(`ai:ip:${clientIp()}`, opts.anonLimit ?? 3, HOUR);
+  if (!r.allowed) {
+    throw new Error("Free score limit reached for now. Sign in, or try again later.");
+  }
+}
+
+const accessTokenInput = z.string().max(4096).optional();
 
 const MODEL = "openai/gpt-6-astra";
 
@@ -116,10 +176,12 @@ export const evaluateApplication = createServerFn({ method: "POST" })
         resume: z.string().min(20).max(15000),
         coverLetter: z.string().max(5000),
         mode: z.enum(["training", "simulation", "market-reality"]).default("training"),
+        accessToken: accessTokenInput,
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    await guardAI(data.accessToken, { requireLogin: false, userLimit: 20, anonLimit: 3 });
     const schema = {
       type: "object",
       additionalProperties: false,
@@ -192,10 +254,12 @@ export const interviewTurn = createServerFn({ method: "POST" })
         job: jobInput,
         resume: z.string().max(15000),
         history: z.array(msg).max(40),
+        accessToken: accessTokenInput,
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    await guardAI(data.accessToken, { requireLogin: true, userLimit: 120 });
     const asked = data.history.filter((m) => m.role === "interviewer").length;
     // End after five interview questions rather than spend another AI call checking completion.
     if (asked >= 5) {
@@ -230,10 +294,12 @@ export const interviewFeedback = createServerFn({ method: "POST" })
       .object({
         job: jobInput,
         history: z.array(msg).max(40),
+        accessToken: accessTokenInput,
       })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    await guardAI(data.accessToken, { requireLogin: true, userLimit: 30 });
     const schema = {
       type: "object",
       additionalProperties: false,

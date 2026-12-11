@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import {
-  appendTranscript, buildInterviewPrompt, firstMessageFor, hasEnoughTranscript,
+  appendTranscript, buildInterviewPrompt, hasEnoughTranscript,
   requestVoiceToken, toTranscriptMsg, type InterviewMsg, type VoiceJob,
 } from "@/lib/live-interview";
 
@@ -87,7 +87,7 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
         connectionType: "webrtc",
         userId,
         overrides: {
-          agent: { prompt: { prompt: buildInterviewPrompt(job) }, firstMessage: firstMessageFor(job), language: "en" },
+          agent: { prompt: { prompt: buildInterviewPrompt(job) }, language: "en" },
         },
       });
       setPhase("live");

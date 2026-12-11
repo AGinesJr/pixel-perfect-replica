@@ -13,6 +13,8 @@ const emptyState: ProgressState = {
   avatarDataUrl: "",
   saved: [],
   applications: [],
+  tracker: [],
+  plan: "free",
 };
 
 const cloudProfile = (display_name: string, resume_text: string) => ({

@@ -22,7 +22,8 @@ const desktopNav = [
 ] as const;
 
 const practiceTools = [
-  { to: "/jobs", label: "Job Market Simulator", icon: Briefcase, description: "Explore practice roles and hiring scenarios" },
+  { to: "/search-jobs", label: "Real Jobs", icon: Briefcase, description: "Live openings — score your resume against the real thing" },
+  { to: "/jobs", label: "Practice Scenarios", icon: Briefcase, description: "Simulated roles for rehearsal" },
   { to: "/profile", label: "Resume Match", icon: FileText, description: "Review resume fit and ATS-style scoring" },
   { to: "/job-prep", label: "Interview Prep", icon: MessageSquare, description: "Practice interviews and review feedback" },
 ] as const;

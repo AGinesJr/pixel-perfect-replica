@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
-import { requestVoiceToken, buildInterviewPrompt, firstMessageFor } from "@/lib/live-interview";
+import { requestVoiceToken, buildInterviewPrompt } from "@/lib/live-interview";
 import { formatLiveStartupError, logLiveDiagnostic, type LiveStartupStage } from "@/lib/live-interview-diagnostics";
 import { useServerFn } from "@tanstack/react-start";
 import { jobs } from "@/lib/data";
 import { useProgress } from "@/lib/progress";
 import { interviewTurn, interviewFeedback } from "@/lib/ai.functions";
+import { getStoredSession } from "@/lib/supabase";
 import { jobPayload } from "@/lib/job-payload";
 import { ScoreBar } from "./applications.$id";
 
@@ -130,7 +131,6 @@ function Interview() {
         prompt: {
           prompt: buildInterviewPrompt(job),
         },
-        firstMessage: firstMessageFor(job),
         language: "en" as const,
       },
     }} : {}),
@@ -164,7 +164,7 @@ function Interview() {
     const revision = ++turnRevision.current;
     setBusy(true); setErr("");
     try {
-      const r = await turn({ data: { job: jobPayload(job), resume: app.resume, history: h } });
+      const r = await turn({ data: { job: jobPayload(job), resume: app.resume, history: h, accessToken: getStoredSession()?.access_token } });
       if (revision !== turnRevision.current) return;
       setHistory([...h, { role: "interviewer", text: r.question }]);
       if (r.done) setDone(true);
@@ -300,7 +300,7 @@ function Interview() {
         conversationToken: token,
         connectionType: "webrtc",
         userId,
-        ...(job ? { overrides: { agent: { prompt: { prompt: buildInterviewPrompt(job) }, firstMessage: firstMessageFor(job), language: "en" as const } } } : {}),
+        ...(job ? { overrides: { agent: { prompt: { prompt: buildInterviewPrompt(job) }, language: "en" as const } } } : {}),
       });
     } catch (error) {
       logLiveDiagnostic("startup-failed", { stage: liveStageRef.current, error });
@@ -336,7 +336,7 @@ function Interview() {
     if (!job || !app) return;
     setBusy(true); setErr("");
     try {
-      const r = await feedback({ data: { job: jobPayload(job), history } });
+      const r = await feedback({ data: { job: jobPayload(job), history, accessToken: getStoredSession()?.access_token } });
       update((s) => ({ ...s, applications: s.applications.map((a) => (a.id === id ? { ...a, interview: r } : a)) }));
     } catch (e) { setErr(e instanceof Error ? e.message : "Error"); }
     finally { setBusy(false); }
