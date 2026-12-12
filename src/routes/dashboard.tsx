@@ -1,9 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Award, Bookmark, BriefcaseBusiness, Check, FileText, Flame, Lock, MessageSquare, Target } from "lucide-react";
 import { jobs } from "@/lib/data";
-import { applyAward, canScore, engagementOf, useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
+import { applyAward, canScore, engagementOf, useProgress, xpFor, levelFor, achievements } from "@/lib/progress";
 import { dayKey, nextBestAction, questDoneOn, questForDay, streakFor, XP_AWARDS } from "@/lib/gamification";
-import { parsePastedJobUrl } from "@/lib/connectivity";
 import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,6 +11,7 @@ import { getValidSession } from "@/lib/supabase";
 import { JobCard } from "@/components/JobCard";
 import { DailyRepCard } from "@/components/DailyRepCard";
 import { WeeklyRecapCard } from "@/components/WeeklyRecapCard";
+import { TrackerBoard } from "@/components/TrackerBoard";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -314,105 +314,3 @@ function NextAction({ icon, number, title, detail, to, action }: { icon: React.R
   return <article className="group rounded-xl border border-border bg-card p-5 transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-lg hover:shadow-black/10"><div className="flex items-center justify-between gap-3"><span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary">{icon}</span><span className="font-display text-sm font-semibold tabular-nums text-muted-foreground">{number}</span></div><h3 className="mt-4 text-lg font-semibold">{title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-muted-foreground">{detail}</p><Link to={to} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">{action}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></article>;
 }
 
-function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>["state"]; update: ReturnType<typeof useProgress>["update"] }) {
-  const [title, setTitle] = useState("");
-  const [company, setCompany] = useState("");
-  const [pasteUrl, setPasteUrl] = useState("");
-  const [pasteError, setPasteError] = useState("");
-  function addFromUrl(e: React.FormEvent) {
-    e.preventDefault();
-    const parsed = parsePastedJobUrl(pasteUrl);
-    if (!parsed) { setPasteError("That does not look like a job link. Paste the full URL from Indeed, LinkedIn, Handshake, or a company careers page."); return; }
-    setPasteError("");
-    const entryId = crypto.randomUUID();
-    update((s) =>
-      applyAward(
-        {
-          ...s,
-          tracker: [
-            { id: entryId, title: parsed.titleGuess || "Saved job", company: parsed.companyGuess || parsed.source, url: parsed.url, stage: "Saved" as TrackerStage, notes: `Saved from ${parsed.source} link. Paste the description into Interview Prep to score against it.`, updatedAt: new Date().toISOString() },
-            ...s.tracker,
-          ],
-        },
-        "save_job",
-        { dedupeKey: `save:tracker:${entryId}`, label: "Job saved to tracker" },
-      ),
-    );
-    setPasteUrl("");
-  }
-  function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || !company.trim()) return;
-    const entryId = crypto.randomUUID();
-    update((s) =>
-      applyAward(
-        {
-          ...s,
-          tracker: [
-            { id: entryId, title: title.trim(), company: company.trim(), stage: "Saved" as TrackerStage, updatedAt: new Date().toISOString() },
-            ...s.tracker,
-          ],
-        },
-        "save_job",
-        { dedupeKey: `save:tracker:${entryId}`, label: "Job saved to tracker" },
-      ),
-    );
-    setTitle(""); setCompany("");
-  }
-  return (
-    <div className="mt-4">
-      <form onSubmit={add} className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Job title" maxLength={160} className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
-        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company" maxLength={160} className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
-        <button type="submit" className="h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground">Add to tracker</button>
-      </form>
-      <form onSubmit={addFromUrl} className="mt-3 flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row">
-        <input value={pasteUrl} onChange={(e) => setPasteUrl(e.target.value)} placeholder="Paste a job link (Indeed, LinkedIn, Handshake…)" inputMode="url" className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" aria-label="Paste a job URL" />
-        <button type="submit" className="h-11 rounded-md border px-5 font-semibold">Save link to tracker</button>
-      </form>
-      {pasteError && <p role="alert" className="mt-2 text-sm text-destructive">{pasteError}</p>}
-      <p className="mt-2 text-xs text-muted-foreground">We only read the link itself — we never fetch or scrape the posting page.</p>
-      {state.tracker.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing tracked yet. Add the first real job you are going after.</p>
-      ) : (
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {TRACKER_STAGES.map((stage) => (
-            <div key={stage} className="rounded-xl border bg-card p-3">
-              <h3 className="text-sm font-semibold">{stage} <span className="text-muted-foreground">({state.tracker.filter((t) => t.stage === stage).length})</span></h3>
-              <div className="mt-2 space-y-2">
-                {state.tracker.filter((t) => t.stage === stage).map((entry) => (
-                  <article key={entry.id} className="rounded-lg border bg-background p-3">
-                    <p className="text-sm font-semibold">{entry.title}</p>
-                    <p className="text-xs text-muted-foreground">{entry.company}</p>
-                    {entry.url && <a href={entry.url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-xs font-medium text-primary underline">Open posting</a>}
-                    {entry.notes && <p className="mt-1 text-xs text-muted-foreground">{entry.notes}</p>}
-                    <label className="mt-2 block text-xs text-muted-foreground">
-                      Move to
-                      <select
-                        value={entry.stage}
-                        onChange={(e) => {
-                          const stage = e.target.value as TrackerStage;
-                          update((s) =>
-                            applyAward(
-                              { ...s, tracker: s.tracker.map((t) => t.id === entry.id ? { ...t, stage, updatedAt: new Date().toISOString() } : t) },
-                              "tracker_move",
-                              // Once per stage per entry: toggling back and forth cannot farm XP.
-                              { dedupeKey: `tracker-move:${entry.id}:${stage}`, label: `Moved to ${stage}` },
-                            ),
-                          );
-                        }}
-                        className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
-                      >
-                        {TRACKER_STAGES.map((st) => <option key={st} value={st}>{st}</option>)}
-                      </select>
-                    </label>
-                  </article>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
