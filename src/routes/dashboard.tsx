@@ -191,6 +191,10 @@ function Dashboard() {
         <aside aria-labelledby="achievements-heading">
           <h2 id="achievements-heading" className="text-xl font-semibold">Milestones</h2>
           <p className="mt-1 text-sm text-muted-foreground">Recognizing meaningful practice, not time spent online.</p>
+          <Link to="/badge" className="mt-3 flex items-start gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3.5 transition-colors hover:bg-primary/10">
+            <Award className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <div><p className="text-sm font-semibold">My Badge</p><p className="mt-1 text-xs leading-5 text-muted-foreground">General score plus every industry at 70+, with a verification page for LinkedIn and recruiters.</p></div>
+          </Link>
           <div className="mt-3 space-y-2">
             {ach.map((item) => (
               <article key={item.name} className={`flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 ${item.done ? "border-success/35 bg-success/5" : "opacity-80"}`}>
