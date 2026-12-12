@@ -5,6 +5,7 @@ import { completeOAuthCallback, getStoredSession, getValidSession, isSupabaseCon
 import { useServerFn } from "@tanstack/react-start";
 import { getMyEntitlement, getStudentStatus, verifyStudentEmail } from "@/lib/billing.functions";
 import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
+import { ExtensionPairing } from "@/components/ExtensionPairing";
 
 export const Route = createFileRoute("/account")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -403,6 +404,8 @@ function Account() {
           {studentMessage && <p role="status" className="mt-3 text-sm text-muted-foreground">{studentMessage}</p>}
         </section>
       )}
+
+      {userEmail && <ExtensionPairing />}
 
       <section className="mt-6 rounded-lg border bg-card p-6">
         <h2 className="text-lg font-semibold">Your data</h2>
