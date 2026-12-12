@@ -20,7 +20,10 @@ export type XpKind =
   | "gap_fixed"
   | "daily_quest"
   | "score_application"
-  | "interview_complete";
+  | "interview_complete"
+  | "daily_rep"
+  | "prep_package"
+  | "coaching_rep";
 
 export const XP_AWARDS: Record<XpKind, number> = {
   daily_checkin: 10,
@@ -34,6 +37,11 @@ export const XP_AWARDS: Record<XpKind, number> = {
   // entries for these record the moment, they do not add on top.
   score_application: 50,
   interview_complete: 100,
+  // Tier 3: one 60-second rep a day, one prep package per real job,
+  // one coaching-only practice a day (dedupe keys enforce the caps).
+  daily_rep: 15,
+  prep_package: 15,
+  coaching_rep: 10,
 };
 
 const DERIVED_KINDS: ReadonlySet<XpKind> = new Set(["score_application", "interview_complete"]);
@@ -57,6 +65,16 @@ export type LiveShortlistJob = {
   savedAt: string;
 };
 
+export type DailyRepRecord = {
+  /** Local calendar day (YYYY-MM-DD) the rep was completed. */
+  date: string;
+  questionId: string;
+  mode: "text" | "voice";
+  /** Candidate's own words (typed, or voice transcript); capped. */
+  answer: string;
+  at: string;
+};
+
 export type EngagementState = {
   xpEvents: XpEvent[];
   /** Local calendar days (YYYY-MM-DD) with any meaningful activity. */
@@ -68,6 +86,8 @@ export type EngagementState = {
   shortlistSkippedIds: string[];
   seenAchievements: string[];
   celebratedLevel: number;
+  /** Tier 3 voice/text daily reps, one per local day. */
+  dailyReps: DailyRepRecord[];
 };
 
 export const emptyEngagement: EngagementState = {
@@ -79,6 +99,7 @@ export const emptyEngagement: EngagementState = {
   shortlistSkippedIds: [],
   seenAchievements: [],
   celebratedLevel: 1,
+  dailyReps: [],
 };
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -147,6 +168,24 @@ export function sanitizeEngagement(raw: unknown): EngagementState {
         }))
         .slice(0, 500)
     : [];
+  const dailyReps = Array.isArray(r["dailyReps"])
+    ? (r["dailyReps"] as unknown[])
+        .filter(
+          (d): d is DailyRepRecord =>
+            Boolean(d) && typeof d === "object" &&
+            typeof (d as DailyRepRecord).date === "string" &&
+            DAY_RE.test((d as DailyRepRecord).date) &&
+            typeof (d as DailyRepRecord).questionId === "string",
+        )
+        .map((d) => ({
+          date: d.date,
+          questionId: str(d.questionId, 60),
+          mode: d.mode === "voice" ? ("voice" as const) : ("text" as const),
+          answer: str(d.answer, 2000),
+          at: str(d.at, 40),
+        }))
+        .slice(-366)
+    : [];
   return {
     xpEvents,
     activityDays: strArr(r["activityDays"], 731).filter((d) => DAY_RE.test(d)).sort(),
@@ -159,6 +198,7 @@ export function sanitizeEngagement(raw: unknown): EngagementState {
       typeof r["celebratedLevel"] === "number" && Number.isFinite(r["celebratedLevel"])
         ? Math.max(1, Math.round(r["celebratedLevel"]))
         : 1,
+    dailyReps,
   };
 }
 
@@ -490,6 +530,11 @@ export function mergeEngagement(a: EngagementState, b: EngagementState): Engagem
     const existing = saved.get(j.id);
     if (!existing || Date.parse(j.savedAt) >= Date.parse(existing.savedAt)) saved.set(j.id, j);
   }
+  const reps = new Map<string, DailyRepRecord>();
+  for (const d of [...b.dailyReps, ...a.dailyReps]) {
+    const existing = reps.get(d.date);
+    if (!existing || Date.parse(d.at) >= Date.parse(existing.at)) reps.set(d.date, d);
+  }
   const skipped = new Set([...a.shortlistSkippedIds, ...b.shortlistSkippedIds]);
   for (const id of saved.keys()) skipped.delete(id);
   return {
@@ -501,5 +546,6 @@ export function mergeEngagement(a: EngagementState, b: EngagementState): Engagem
     shortlistSkippedIds: [...skipped].slice(-1000),
     seenAchievements: [...new Set([...a.seenAchievements, ...b.seenAchievements])],
     celebratedLevel: Math.max(a.celebratedLevel, b.celebratedLevel),
+    dailyReps: [...reps.values()].sort((x, y) => x.date.localeCompare(y.date)).slice(-366),
   };
 }

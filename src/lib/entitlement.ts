@@ -69,6 +69,32 @@ export function evaluateDecision(input: {
   return { allowed: true, reason: "free-score" };
 }
 
+export type CoachingDecision = {
+  allowed: true;
+  /** Budget tier the caller must enforce with the rate limiter. */
+  budget: "pro" | "free" | "anonymous" | "entitlement-unavailable";
+};
+
+/**
+ * Coaching-only feedback (Tier 3 free-tier softening) is open to every
+ * tier — it is the free practice path after the one numeric score — but
+ * the budget differs: Pro roomy, free accounts a daily allowance,
+ * anonymous callers the same tight per-IP budget as the free score.
+ * An unreadable entitlement store never upgrades anyone to Pro; it
+ * degrades to the tight budget instead of closing the free path.
+ */
+export function coachingDecision(input: {
+  userId: string | null;
+  row: EntitlementRow | null;
+  entitlementAvailable: boolean;
+  now?: number;
+}): CoachingDecision {
+  if (!input.userId) return { allowed: true, budget: "anonymous" };
+  if (!input.entitlementAvailable) return { allowed: true, budget: "entitlement-unavailable" };
+  if (derivePlan(input.row, input.now) === "pro") return { allowed: true, budget: "pro" };
+  return { allowed: true, budget: "free" };
+}
+
 /** Normalize a candidate base URL; returns "" when unusable. */
 export function normalizeBaseUrl(value: string | null | undefined): string {
   if (!value) return "";

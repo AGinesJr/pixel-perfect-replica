@@ -5,6 +5,7 @@ import { completeOAuthCallback, getStoredSession, getValidSession, isSupabaseCon
 import { useServerFn } from "@tanstack/react-start";
 import { getMyEntitlement, getStudentStatus, verifyStudentEmail } from "@/lib/billing.functions";
 import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
+import { ExtensionPairing } from "@/components/ExtensionPairing";
 
 export const Route = createFileRoute("/account")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -211,7 +212,7 @@ function Account() {
       "Delete all Badgester practice data saved in this browser? This removes your profile, photo, resume, saved jobs, applications, and interview feedback from this browser and, if signed in, syncs the deletion to your cloud account. This cannot be undone unless you exported a backup.",
     );
     if (!confirmed) return;
-    update(() => ({
+    update((s) => ({
       name: "",
       resume: "",
       contactEmail: "",
@@ -229,6 +230,11 @@ function Account() {
       applications: [],
       tracker: [],
       plan: "free",
+      // Tombstone everything being deleted so cloud copies (incl. the
+      // Tier 3 tracker table) stay deleted instead of resurrecting.
+      deletedApplicationIds: [...new Set([...(s.deletedApplicationIds ?? []), ...s.applications.map((a) => a.id)])],
+      deletedTrackerIds: [...new Set([...(s.deletedTrackerIds ?? []), ...s.tracker.map((t) => t.id)])],
+      deletedSavedIds: [...new Set([...(s.deletedSavedIds ?? []), ...s.saved])],
     }));
     setProfileNotice("Practice data was removed from this browser. If signed in, cloud deletion is being synced.");
   }
@@ -398,6 +404,8 @@ function Account() {
           {studentMessage && <p role="status" className="mt-3 text-sm text-muted-foreground">{studentMessage}</p>}
         </section>
       )}
+
+      {userEmail && <ExtensionPairing />}
 
       <section className="mt-6 rounded-lg border bg-card p-6">
         <h2 className="text-lg font-semibold">Your data</h2>

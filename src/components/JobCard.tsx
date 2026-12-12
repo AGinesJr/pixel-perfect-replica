@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Bookmark, MapPin } from "lucide-react";
 import { type Job, fmtSalary } from "@/lib/data";
 import { applyAward, useProgress } from "@/lib/progress";
+import { MatchBadge } from "@/components/MatchBadge";
 
 export function JobCard({ job }: { job: Job }) {
   const { state, update } = useProgress();
@@ -53,6 +54,14 @@ export function JobCard({ job }: { job: Job }) {
       </div>
 
       <p className="mt-3 line-clamp-3 text-sm leading-6 text-foreground/85">{job.summary}</p>
+      <MatchBadge
+        resume={state.resume}
+        job={{
+          title: job.title,
+          description: [job.summary, ...job.responsibilities, ...job.required, ...job.preferred].join(". "),
+          categories: [...job.required, ...job.preferred],
+        }}
+      />
       <p className="mt-4 border-t border-border/70 pt-3 text-xs text-muted-foreground">Simulated posting · {job.posted}</p>
     </article>
   );
