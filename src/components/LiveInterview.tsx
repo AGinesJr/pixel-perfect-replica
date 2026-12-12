@@ -30,6 +30,8 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
   const [typed, setTyped] = useState("");
   const [muted, setMuted] = useState(false);
   const transcriptRef = useRef<InterviewMsg[]>([]);
+  const startingRef = useRef(false);
+  const capTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userEnded = useRef(false);
 
   const conversation = useConversation({
@@ -41,13 +43,13 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
     },
     onError: (message) => {
       setError(message || "The voice connection had a problem.");
-      setPhase("error");
+      startingRef.current = false; setPhase("error");
     },
     onDisconnect: (details) => {
       if (userEnded.current) return;
       if (details.reason === "error") {
         setError(details.message || "The voice connection was lost.");
-        setPhase("error");
+        startingRef.current = false; setPhase("error");
       } else {
         setPhase("finished");
       }
@@ -62,10 +64,12 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
   }, []);
 
   async function start() {
+    if (startingRef.current || phase === "connecting" || phase === "live") return;
+    startingRef.current = true;
     setError("");
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
       setError("This browser doesn't support live voice. Try the latest Chrome, Edge, Safari or Firefox, or use the manual interview.");
-      setPhase("error");
+      startingRef.current = false; setPhase("error");
       return;
     }
     setPhase("connecting");
@@ -74,7 +78,7 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
       stream.getTracks().forEach((t) => t.stop());
     } catch {
       setError("Microphone access was denied. Allow microphone access in your browser settings, then try again.");
-      setPhase("error");
+      startingRef.current = false; setPhase("error");
       return;
     }
     try {
@@ -91,14 +95,22 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
         },
       });
       setPhase("live");
+      // 15-minute session cap protects voice-minute budget (Tier 1.16).
+      if (capTimer.current) clearTimeout(capTimer.current);
+      capTimer.current = setTimeout(() => {
+        setError("This voice session reached the 15-minute practice cap. Your transcript is saved — get your feedback or start another session.");
+        end();
+      }, 15 * 60 * 1000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the live interview.");
-      setPhase("error");
+      startingRef.current = false; setPhase("error");
     }
   }
 
   function end() {
     userEnded.current = true;
+    startingRef.current = false;
+    if (capTimer.current) clearTimeout(capTimer.current);
     try { conversation.endSession(); } catch { /* already closed */ }
     setPhase("finished");
   }
@@ -145,9 +157,14 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
           )}
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          This is an AI voice practice interview, not a real employer. Your speech is processed by ElevenLabs to run the conversation; this app does not store audio recordings. Only the job details (not your resume) are shared with the voice service.
+          This is an AI voice practice interview, not a real employer. Your speech is processed by ElevenLabs to run the conversation; this app does not store audio recordings. Job details and your account ID are shared with the voice service; your resume is not.
         </p>
         {error && <p role="alert" className="mt-3 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+        {phase === "error" && enough && (
+          <button type="button" onClick={() => onFinish(transcriptRef.current)} disabled={scoring} className="mt-3 h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-50">
+            {scoring ? "Scoring…" : "Get feedback from answers so far"}
+          </button>
+        )}
       </div>
 
       {transcript.length > 0 && (

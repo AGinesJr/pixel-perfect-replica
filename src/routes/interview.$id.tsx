@@ -11,13 +11,14 @@ import { getValidSession } from "@/lib/supabase";
 import { UpgradeCta } from "@/components/UpgradeCta";
 import { jobPayload } from "@/lib/job-payload";
 import { ScoreBar } from "./applications.$id";
+import { clearTranscript, loadTranscript, saveTranscript, truncateHistory } from "@/lib/transcript-store";
 
 export const Route = createFileRoute("/interview/$id")({
   head: () => ({
     meta: [
-      { title: "AI interview — Workforce Prep" },
+      { title: "AI interview — Badgester" },
       { name: "description", content: "Practice a realistic interview with an AI hiring manager." },
-      { property: "og:title", content: "AI interview — Workforce Prep" },
+      { property: "og:title", content: "AI interview — Badgester" },
       { property: "og:description", content: "Practice a realistic interview with an AI hiring manager." },
       { name: "robots", content: "noindex" },
       { property: "og:type", content: "website" },
@@ -76,7 +77,7 @@ function Interview() {
   const { id } = Route.useParams();
   const { state, update, ready } = useProgress();
   const app = state.applications.find((a) => a.id === id);
-  const job = app && jobs.find((j) => j.id === app.jobId);
+  const job = app && (app.jobSnapshot ?? jobs.find((j) => j.id === app.jobId));
   const [history, setHistory] = useState<Msg[]>([]);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,7 +85,7 @@ function Interview() {
   const [err, setErr] = useState("");
   const [voiceError, setVoiceError] = useState("");
   const [listening, setListening] = useState(false);
-  const [voiceOutput, setVoiceOutput] = useState(true);
+  const [voiceOutput, setVoiceOutput] = useState(false); // no auto-speak on mount
   const [speechOutputSupported, setSpeechOutputSupported] = useState(false);
   const [interviewMode, setInterviewMode] = useState<"manual" | "live">("manual");
   const [liveError, setLiveError] = useState("");
@@ -152,12 +153,11 @@ function Interview() {
     setListening(false);
     setBusy(false);
     setInterviewMode(mode);
-    setHistory([]);
-    setDone(false);
+    setDone(history.filter((m) => m.role === "interviewer").length >= 5);
     setErr("");
     setLiveError("");
     setLiveStarting(false);
-    if (mode === "manual") void next([]);
+    if (mode === "manual" && history.length === 0) void next([]);
   }
 
   async function next(h: Msg[]) {
@@ -174,6 +174,20 @@ function Interview() {
   }
 
   const isPro = state.plan === "pro";
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!ready || restored.current) return;
+    restored.current = true;
+    const saved = loadTranscript(id);
+    if (saved.length && !app?.interview) {
+      setHistory(saved);
+      started.current = true;
+      if (saved.filter((m) => m.role === "interviewer").length >= 5) setDone(true);
+    }
+  }, [ready, id, app?.interview]);
+  useEffect(() => {
+    if (history.length) saveTranscript(id, history);
+  }, [history, id]);
   useEffect(() => {
     if (ready && isPro && app && !app.interview && !started.current) { started.current = true; next([]); }
   }, [ready, app, isPro]); // eslint-disable-line
@@ -290,7 +304,6 @@ function Interview() {
       setListening(false);
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       liveMessageKeys.current.clear();
-      setHistory([]);
       setDone(false);
       setInterviewMode("live");
 
@@ -338,8 +351,9 @@ function Interview() {
     if (!job || !app) return;
     setBusy(true); setErr("");
     try {
-      const r = await feedback({ data: { job: jobPayload(job), history, accessToken: (await getValidSession())?.access_token } });
+      const r = await feedback({ data: { job: jobPayload(job), history: truncateHistory(history), accessToken: (await getValidSession())?.access_token } });
       update((s) => ({ ...s, applications: s.applications.map((a) => (a.id === id ? { ...a, interview: r } : a)) }));
+      clearTranscript(id);
     } catch (e) { setErr(e instanceof Error ? e.message : "Error"); }
     finally { setBusy(false); }
   }
@@ -370,7 +384,10 @@ function Interview() {
           <h2 className="font-semibold">Your practice plan</h2>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">{r.improvements.map((i) => <li key={i}>{i}</li>)}</ol>
         </div>
-        <Link to="/jobs" className="mt-6 inline-block font-semibold text-primary">Apply to another role →</Link>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" onClick={() => { clearTranscript(id); update((s) => ({ ...s, applications: s.applications.map((a) => { if (a.id !== id) return a; const { interview: _drop, ...rest } = a; return rest; }) })); window.location.reload(); }} className="inline-flex h-11 items-center rounded-lg bg-primary px-5 font-semibold text-primary-foreground">Retake interview</button>
+          <Link to="/jobs" className="inline-flex h-11 items-center font-semibold text-primary">Apply to another role →</Link>
+        </div>
       </div>
     );
   }
@@ -418,6 +435,7 @@ function Interview() {
             </div>}
             {liveConversation.status !== "connected" && !liveStarting && !done && <button type="button" onClick={() => void startLiveInterview()} className="h-10 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground">Start live interview</button>}
             {liveConversation.status === "connected" && <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); sendLiveText(); }}><input value={liveText} onChange={(event) => { setLiveText(event.target.value); liveConversation.sendUserActivity(); }} placeholder="Or type an answer…" className="h-10 min-w-0 flex-1 rounded-md border bg-transparent px-3 text-sm" aria-label="Type an interview answer" /><button type="submit" disabled={!liveText.trim()} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-50">Send text</button></form>}
+            {!done && liveConversation.status !== "connected" && history.some((message) => message.role === "candidate") && <button type="button" onClick={() => void finish()} disabled={busy} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-50">{busy ? "Scoring…" : "Get feedback from answers so far"}</button>}
             {done && <button type="button" onClick={() => void finish()} disabled={busy || !history.some((message) => message.role === "candidate")} className="h-10 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? "Scoring your interview…" : "Get my feedback"}</button>}
             {done && !history.some((message) => message.role === "candidate") && <p className="text-sm text-muted-foreground">There is not enough conversation yet to score. Start another live session or switch to manual practice.</p>}
           </div>
@@ -470,7 +488,7 @@ function Interview() {
         <button onClick={finish} disabled={busy} className="mt-6 h-11 rounded-md bg-primary font-semibold text-primary-foreground disabled:opacity-60">{busy ? "Scoring your interview…" : "Get my feedback"}</button>
       ) : (
         <div className="sticky bottom-4 mt-6 rounded-lg border bg-card p-3 shadow-lg">
-          <p className="mb-2 text-sm font-semibold">{listening ? "Listening — speak your answer" : "Answer out loud"}</p>
+          <p className="mb-2 text-sm font-semibold">{listening ? "Listening — speak your answer" : "Answer out loud"} <span className="font-normal text-muted-foreground">· Question {Math.min(5, Math.max(1, history.filter((m) => m.role === "interviewer").length))} of 5</span></p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -488,6 +506,7 @@ function Interview() {
             >
               Send answer
             </button>
+            <button type="button" disabled={busy || history.length === 0} onClick={() => { const h: Msg[] = [...history, { role: "candidate", text: "(skipped)" }]; setHistory(h); void next(h); }} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-50">Skip question</button>
           </div>
           {voiceError && <p role="status" className="mt-2 text-sm text-destructive">{voiceError}</p>}
           <label htmlFor="interview-answer" className="mt-4 block text-xs font-medium text-muted-foreground">

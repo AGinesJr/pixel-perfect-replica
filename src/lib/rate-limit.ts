@@ -1,11 +1,10 @@
 /**
- * Minimal in-memory fixed-window rate limiter for server functions.
- * Per-instance only: good enough to stop casual abuse of paid AI calls
- * until a shared store (Supabase/Redis) is wired up.
+ * In-memory sliding-window rate limiter for server functions.
+ * Per-instance only (limits multiply across instances, reset on cold
+ * start) — documented reality until a shared store is wired. Sliding
+ * window removes the 2x fixed-window boundary burst; map is pruned.
  */
-type Bucket = { count: number; resetAt: number };
-
-const buckets = new Map<string, Bucket>();
+const buckets = new Map<string, number[]>();
 const MAX_BUCKETS = 10_000;
 
 export function checkRateLimit(
@@ -14,21 +13,21 @@ export function checkRateLimit(
   windowMs: number,
   now: number = Date.now(),
 ): { allowed: boolean; retryAfterSeconds: number } {
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    if (buckets.size >= MAX_BUCKETS) {
-      for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
+  const cutoff = now - windowMs;
+  let stamps = (buckets.get(key) ?? []).filter((t) => t > cutoff);
+  if (stamps.length >= limit) {
+    buckets.set(key, stamps);
+    const retryAfterSeconds = Math.max(1, Math.ceil((stamps[0]! + windowMs - now) / 1000));
+    return { allowed: false, retryAfterSeconds };
+  }
+  stamps = [...stamps, now];
+  if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
+    for (const [k, v] of buckets) {
+      if (!v.length || v[v.length - 1]! <= cutoff) buckets.delete(k);
+      if (buckets.size < MAX_BUCKETS) break;
     }
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, retryAfterSeconds: 0 };
   }
-  if (bucket.count >= limit) {
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
-    };
-  }
-  bucket.count += 1;
+  buckets.set(key, stamps);
   return { allowed: true, retryAfterSeconds: 0 };
 }
 

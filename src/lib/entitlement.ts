@@ -26,6 +26,7 @@ export type EntitlementRow = {
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   free_score_used_at: string | null;
+  plan_kind?: string | null;
 };
 
 /** Grace after period end so a delayed renewal webhook does not lock out a payer. */
@@ -115,9 +116,12 @@ export function buildCheckoutForm(input: {
   userId: string;
   customerId?: string | null | undefined;
   email?: string | null | undefined;
+  /** pro/student = recurring subscription; semester = one-time pass. */
+  planKind?: "pro" | "student" | "semester" | undefined;
 }): URLSearchParams {
+  const planKind = input.planKind ?? "pro";
   const form = new URLSearchParams({
-    mode: "subscription",
+    mode: planKind === "semester" ? "payment" : "subscription",
     "line_items[0][price]": input.priceId,
     "line_items[0][quantity]": "1",
     success_url: `${input.baseUrl}/dashboard?upgraded=1`,
@@ -125,7 +129,13 @@ export function buildCheckoutForm(input: {
     allow_promotion_codes: "true",
     client_reference_id: input.userId,
     "metadata[supabase_user_id]": input.userId,
-    "subscription_data[metadata][supabase_user_id]": input.userId,
+    "metadata[plan_kind]": planKind,
+    ...(planKind === "semester"
+      ? {}
+      : {
+          "subscription_data[metadata][supabase_user_id]": input.userId,
+          "subscription_data[metadata][plan_kind]": planKind,
+        }),
   });
   if (input.customerId) {
     form.set("customer", input.customerId);
@@ -206,6 +216,9 @@ export type StripeWebhookAction = {
   priceId: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean | null;
+  planKind: string | null;
+  /** checkout.session.completed payment_status, when present. */
+  paymentStatus: string | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -239,6 +252,8 @@ export function stripeWebhookAction(event: unknown): StripeWebhookAction | null 
       priceId: null,
       currentPeriodEnd: null,
       cancelAtPeriodEnd: null,
+      planKind: asString(metadata["plan_kind"]),
+      paymentStatus: asString(object["payment_status"]),
     };
   }
   if (type === "customer.subscription.updated" || type === "customer.subscription.deleted") {
@@ -267,6 +282,8 @@ export function stripeWebhookAction(event: unknown): StripeWebhookAction | null 
         typeof object["cancel_at_period_end"] === "boolean"
           ? (object["cancel_at_period_end"] as boolean)
           : null,
+      planKind: asString(metadata["plan_kind"]),
+      paymentStatus: null,
     };
   }
   return null;

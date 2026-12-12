@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { jobs } from "@/lib/data";
+import { getPracticeJobById } from "@/lib/practice-jobs";
 import { useProgress, canScore, scoreHistoryFor, type PracticeMode } from "@/lib/progress";
 import { UpgradeCta } from "@/components/UpgradeCta";
 import { evaluateApplication } from "@/lib/ai.functions";
@@ -9,16 +9,17 @@ import { jobPayload } from "@/lib/job-payload";
 import { getValidSession } from "@/lib/supabase";
 
 export const Route = createFileRoute("/apply/$id")({
-  loader: ({ params }) => {
-    const job = jobs.find((j) => j.id === params.id);
+  loader: async ({ params }) => {
+    // Same source as job detail (DB catalog first, bundled fallback).
+    const job = await getPracticeJobById(params.id);
     if (!job) throw notFound();
     return { job };
   },
   head: ({ loaderData }) => ({
     meta: [
-      { title: loaderData ? `Apply: ${loaderData.job.title} — Workforce Prep` : "Apply — Workforce Prep" },
+      { title: loaderData ? `Apply: ${loaderData.job.title} — Badgester` : "Apply — Badgester" },
       { name: "description", content: "Submit a practice application and get screened by an AI recruiter." },
-      { property: "og:title", content: "Apply — Workforce Prep" },
+      { property: "og:title", content: "Apply — Badgester" },
       { property: "og:description", content: "Submit a practice application and get screened by an AI recruiter." },
     ],
   }),
@@ -60,7 +61,7 @@ function Apply() {
         ...(s.plan !== "pro" && !s.freeScoreUsedAt ? { freeScoreUsedAt: new Date().toISOString() } : {}),
         // Always append a distinct application ID. Earlier attempts and their scores remain untouched.
         applications: [
-          { id, jobId: job.id, submittedAt: new Date().toISOString(), mode, resume, coverLetter: cover, evaluation },
+          { id, jobId: job.id, jobSnapshot: job, submittedAt: new Date().toISOString(), mode, resume, coverLetter: cover, evaluation },
           ...s.applications,
         ],
       }));

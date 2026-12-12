@@ -16,7 +16,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader } from "../components/SiteHeader";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
-import { getStoredSession, getValidSession, type AuthSession } from "../lib/supabase";
+import { getStoredSession, getValidSession, safeReturnTo, type AuthSession } from "../lib/supabase";
 import { registerPwa } from "../lib/pwa";
 
 function NotFoundComponent() {
@@ -86,23 +86,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { name: "theme-color", content: "#0B1220" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "Workforce Prep" },
-      { title: "Workforce Prep | Career Practice & Interview Simulator" },
+      { name: "apple-mobile-web-app-title", content: "Badgester" },
+      { title: "Badgester | Workforce Prep" },
       {
         name: "description",
         content:
           "Prepare for your next opportunity with a career practice simulator. Rehearse job applications, improve your resume, practice interviews, and explore labor-market insights.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Workforce Prep" },
-      { property: "og:title", content: "Workforce Prep | Career Practice & Interview Simulator" },
+      { property: "og:site_name", content: "Badgester" },
+      { property: "og:title", content: "Badgester | Workforce Prep" },
       {
         property: "og:description",
         content:
           "Practice the job search, strengthen your resume, and build interview confidence with explainable feedback.",
       },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:title", content: "Workforce Prep | Career Practice & Interview Simulator" },
+      { name: "twitter:title", content: "Badgester | Workforce Prep" },
       {
         name: "twitter:description",
         content:
@@ -149,6 +149,15 @@ function RootComponent() {
   const pathname = useRouterState({ select: (router) => router.location.pathname });
   const locationHref = useRouterState({ select: (router) => router.location.href });
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [syncNotice, setSyncNotice] = useState("");
+  useEffect(() => {
+    const onSyncError = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      setSyncNotice(`Sync issue: ${detail} Your work remains saved in this browser.`);
+    };
+    window.addEventListener("wp-sync-error", onSyncError);
+    return () => window.removeEventListener("wp-sync-error", onSyncError);
+  }, []);
   const [authChecked, setAuthChecked] = useState(false);
   const isAccountRoute = pathname === "/account";
   // Keep the marketing homepage crawlable; product tools still require authentication.
@@ -209,7 +218,7 @@ function RootComponent() {
         <header className="border-b border-border bg-card px-4 py-4 text-foreground">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
             <Link to="/" className="font-display text-lg font-bold tracking-tight text-foreground">
-              Workforce <span className="text-primary">Prep</span>
+              Badgester <span className="text-sm font-medium text-muted-foreground">· Workforce Prep</span>
             </Link>
             <div className="flex items-center gap-2">
               <ThemeToggle />
@@ -222,6 +231,12 @@ function RootComponent() {
             </div>
           </div>
         </header>
+      )}
+      {syncNotice && (
+        <div role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-center text-sm text-foreground">
+          {syncNotice}{" "}
+          <button type="button" onClick={() => setSyncNotice("")} className="font-semibold underline">Dismiss</button>
+        </div>
       )}
       <main className="min-h-[70vh]">
         {canViewWithoutSession ? (
@@ -243,11 +258,12 @@ function RootComponent() {
             <p className="mt-6 text-sm font-semibold uppercase tracking-[0.18em] text-primary">Account required</p>
             <h1 className="mt-2 text-3xl font-bold md:text-4xl">Your career journey starts with an account.</h1>
             <p className="mt-4 max-w-xl text-muted-foreground">
-              Sign in or create a free Workforce Prep account to search practice jobs, use resume tools,
+              Sign in or create a free Badgester account to search practice jobs, use resume tools,
               practice interviews, and access your career dashboard. Your progress can sync with your account.
             </p>
             <Link
               to="/account"
+              search={{ returnTo: safeReturnTo(locationHref) }}
               className="mt-7 inline-flex h-12 items-center justify-center rounded-lg bg-primary px-6 font-semibold text-primary-foreground transition-colors hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Sign in or create an account
@@ -260,7 +276,7 @@ function RootComponent() {
         <footer className="border-t border-border bg-card px-4 py-5 text-xs text-muted-foreground">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
             <p className="max-w-3xl text-center sm:text-left">
-              Workforce Prep · Career practice and job-search tools. Simulator roles are fictional; live listings are sourced separately and may change.
+              Badgester — Workforce Prep · Career practice and job-search tools. Simulator roles are fictional; live listings are sourced separately and may change. Badgester is not affiliated with or endorsed by Indeed, LinkedIn, or Handshake.
             </p>
           </div>
         </footer>

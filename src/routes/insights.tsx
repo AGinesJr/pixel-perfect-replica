@@ -23,9 +23,9 @@ import {
 export const Route = createFileRoute("/insights")({
   head: () => ({
     meta: [
-      { title: "US Labor Market Insights — Workforce Prep" },
+      { title: "US Labor Market Insights — Badgester" },
       { name: "description", content: "Explore official US labor market statistics by region, state, metro area, city, or county." },
-      { property: "og:title", content: "US Labor Market Insights — Workforce Prep" },
+      { property: "og:title", content: "US Labor Market Insights — Badgester" },
       { property: "og:description", content: "Interactive labor-market dashboard powered by official Bureau of Labor Statistics data." },
     ],
   }),

@@ -3,7 +3,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { FileText, RotateCcw, UploadCloud } from "lucide-react";
 import LiveInterview from "@/components/LiveInterview";
 import type { InterviewMsg, VoiceJob } from "@/lib/live-interview";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clearTranscript, loadTranscript, saveTranscript, truncateHistory } from "@/lib/transcript-store";
 import { interviewFeedback } from "@/lib/ai.functions";
 import { getValidSession } from "@/lib/supabase";
 import { useProgress } from "@/lib/progress";
@@ -12,7 +13,7 @@ import { UpgradeCta } from "@/components/UpgradeCta";
 export const Route = createFileRoute("/job-prep")({
   head: () => ({
     meta: [
-      { title: "Job Prep — Workforce Prep" },
+      { title: "Job Prep — Badgester" },
       { name: "description", content: "Upload a job description and practice a tailored mock interview." },
       { name: "robots", content: "noindex" },
     ],
@@ -41,6 +42,15 @@ function JobPrep() {
   const fileRef = useRef<HTMLInputElement>(null);
   const getFeedback = useServerFn(interviewFeedback);
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("badgester-jobprep-draft");
+      if (saved) setDescription(saved);
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("badgester-jobprep-draft", description); } catch { /* ignore */ }
+  }, [description]);
   const cleanDescription = description.trim();
   const lines = cleanDescription
     .split(/\r?\n/)
@@ -111,8 +121,9 @@ function JobPrep() {
     setBusy(true);
     setError("");
     try {
-      const result = await getFeedback({ data: { job, history: transcript.map((message) => ({ role: message.role, text: message.text })), accessToken: (await getValidSession())?.access_token } });
+      const result = await getFeedback({ data: { job, history: truncateHistory(transcript.map((message) => ({ role: message.role, text: message.text }))), accessToken: (await getValidSession())?.access_token } });
       setFeedback(result);
+      clearTranscript("job-prep");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate feedback. Please try again.");
     } finally {
@@ -187,7 +198,7 @@ function JobPrep() {
               <div className="rounded-xl border p-5"><p className="text-sm font-semibold uppercase tracking-wide text-primary">Your interview feedback</p><div className="mt-2 flex flex-wrap items-center gap-4"><div className="grid h-20 w-20 place-items-center rounded-full border-4 border-primary"><div className="text-center"><p className="metric-value font-display text-2xl font-bold leading-none">{feedback.overall}</p><p className="mt-1 text-[10px] text-muted-foreground">/ 100</p></div></div><p className="min-w-[200px] flex-1 text-sm leading-6">{feedback.summary}</p></div></div>
               <div className="grid gap-3 md:grid-cols-2">{feedback.scores.map((item) => <article key={item.name} className="rounded-lg border p-4"><div className="flex items-start justify-between gap-3"><h3 className="font-semibold">{item.name}</h3><span className="metric-value font-bold">{item.score}/100</span></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: item.score + "%" }} /></div><p className="mt-2 text-sm text-muted-foreground">{item.evidence}</p></article>)}</div>
               <article className="rounded-lg border p-5"><h3 className="font-semibold">What to improve next</h3><ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6">{feedback.improvements.map((item) => <li key={item}>{item}</li>)}</ul></article>
-              <div className="flex flex-wrap gap-3"><button type="button" onClick={reset} className="h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground">Practice another role</button><Link to="/profile" className="inline-flex h-11 items-center rounded-md border px-5 font-semibold hover:bg-muted">Go to Resume</Link></div>
+              <div className="flex flex-wrap gap-3"><button type="button" onClick={reset} className="h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground">Practice another role</button><Link to="/profile" className="inline-flex h-11 items-center rounded-md border px-5 font-semibold hover:bg-muted">Go to Resume Studio</Link></div>
             </div>}
           </div>
           {error && <p role="alert" className="mt-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}

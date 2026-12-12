@@ -24,9 +24,9 @@ export const Route = createFileRoute("/jobs/")({
   loaderDeps: ({ search }) => ({ ...search }),
   loader: ({ deps }) => searchPracticeJobs(deps),
   head: () => ({ meta: [
-    { title: "Practice scenarios — Workforce Prep" },
-    { name: "description", content: "Simulated practice scenarios for rehearsal. Real openings live in Search Jobs." },
-    { property: "og:title", content: "Find practice jobs — Workforce Prep" },
+    { title: "Practice Jobs — Badgester" },
+    { name: "description", content: "Simulated practice scenarios for rehearsal. Real openings live in Live Jobs." },
+    { property: "og:title", content: "Find practice jobs — Badgester" },
     { property: "og:description", content: "Search simulated practice listings across the United States." },
   ] }),
   component: Jobs,

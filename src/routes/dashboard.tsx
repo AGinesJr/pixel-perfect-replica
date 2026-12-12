@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Award, BriefcaseBusiness, FileText, Lock, MessageSquare } from "lucide-react";
 import { jobs } from "@/lib/data";
 import { useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
+import { parsePastedJobUrl } from "@/lib/connectivity";
 import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,9 +13,9 @@ import { JobCard } from "@/components/JobCard";
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
     meta: [
-      { title: "Career dashboard — Workforce Prep" },
+      { title: "Career dashboard — Badgester" },
       { name: "description", content: "Review your career practice progress, saved roles, application activity, and next steps." },
-      { property: "og:title", content: "Career dashboard — Workforce Prep" },
+      { property: "og:title", content: "Career dashboard — Badgester" },
       { property: "og:description", content: "Review your career practice progress, saved roles, application activity, and next steps." },
     ],
   }),
@@ -164,7 +165,7 @@ function Dashboard() {
           ) : (
             <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
               {state.applications.map((a) => {
-                const j = jobs.find((x) => x.id === a.jobId);
+                const j = a.jobSnapshot ?? jobs.find((x) => x.id === a.jobId);
                 return (
                   <Link key={a.id} to="/applications/$id" params={{ id: a.id }} className="flex flex-col justify-between gap-3 border-b border-border/70 p-4 transition-colors last:border-b-0 hover:bg-muted/50 sm:flex-row sm:items-center">
                     <div className="min-w-0"><p className="font-semibold">{j?.title ?? "Practice role"}</p><p className="mt-1 text-sm text-muted-foreground">{j?.employer ?? "Workforce Prep practice"} · {new Date(a.submittedAt).toLocaleDateString()}</p></div>
@@ -215,6 +216,22 @@ function NextAction({ icon, number, title, detail, to, action }: { icon: React.R
 function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>["state"]; update: ReturnType<typeof useProgress>["update"] }) {
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
+  const [pasteUrl, setPasteUrl] = useState("");
+  const [pasteError, setPasteError] = useState("");
+  function addFromUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = parsePastedJobUrl(pasteUrl);
+    if (!parsed) { setPasteError("That does not look like a job link. Paste the full URL from Indeed, LinkedIn, Handshake, or a company careers page."); return; }
+    setPasteError("");
+    update((s) => ({
+      ...s,
+      tracker: [
+        { id: crypto.randomUUID(), title: parsed.titleGuess || "Saved job", company: parsed.companyGuess || parsed.source, url: parsed.url, stage: "Saved" as TrackerStage, notes: `Saved from ${parsed.source} link. Paste the description into Interview Prep to score against it.`, updatedAt: new Date().toISOString() },
+        ...s.tracker,
+      ],
+    }));
+    setPasteUrl("");
+  }
   function add(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || !company.trim()) return;
@@ -234,6 +251,12 @@ function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>
         <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company" maxLength={160} className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" />
         <button type="submit" className="h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground">Add to tracker</button>
       </form>
+      <form onSubmit={addFromUrl} className="mt-3 flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row">
+        <input value={pasteUrl} onChange={(e) => setPasteUrl(e.target.value)} placeholder="Paste a job link (Indeed, LinkedIn, Handshake…)" inputMode="url" className="h-11 flex-1 rounded-md border bg-background px-3 text-sm" aria-label="Paste a job URL" />
+        <button type="submit" className="h-11 rounded-md border px-5 font-semibold">Save link to tracker</button>
+      </form>
+      {pasteError && <p role="alert" className="mt-2 text-sm text-destructive">{pasteError}</p>}
+      <p className="mt-2 text-xs text-muted-foreground">We only read the link itself — we never fetch or scrape the posting page.</p>
       {state.tracker.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing tracked yet. Add the first real job you are going after.</p>
       ) : (
@@ -246,6 +269,8 @@ function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>
                   <article key={entry.id} className="rounded-lg border bg-background p-3">
                     <p className="text-sm font-semibold">{entry.title}</p>
                     <p className="text-xs text-muted-foreground">{entry.company}</p>
+                    {entry.url && <a href={entry.url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-xs font-medium text-primary underline">Open posting</a>}
+                    {entry.notes && <p className="mt-1 text-xs text-muted-foreground">{entry.notes}</p>}
                     <label className="mt-2 block text-xs text-muted-foreground">
                       Move to
                       <select

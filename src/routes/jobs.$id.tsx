@@ -13,12 +13,12 @@ export const Route = createFileRoute("/jobs/$id")({
   head: ({ loaderData }) => ({
     meta: loaderData
       ? [
-          { title: `${loaderData.job.title} at ${loaderData.job.employer} — Workforce Prep` },
+          { title: `${loaderData.job.title} at ${loaderData.job.employer} — Badgester` },
           { name: "description", content: loaderData.job.summary },
-          { property: "og:title", content: `${loaderData.job.title} — Workforce Prep` },
+          { property: "og:title", content: `${loaderData.job.title} — Badgester` },
           { property: "og:description", content: loaderData.job.summary },
         ]
-      : [{ title: "Job not found — Workforce Prep" }, { name: "robots", content: "noindex" }],
+      : [{ title: "Job not found — Badgester" }, { name: "robots", content: "noindex" }],
   }),
   notFoundComponent: () => <div className="p-10 text-center">Job not found. <Link to="/jobs" className="text-primary">Browse jobs</Link></div>,
   component: JobPage,
@@ -33,7 +33,7 @@ function JobPage() {
   return (
     <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 md:grid-cols-[1fr_300px]">
       <article className="rounded-lg border bg-card p-6 md:p-8">
-        <Link to="/jobs" className="text-sm text-muted-foreground">← All jobs</Link>
+        <button type="button" onClick={() => window.history.back()} className="text-sm text-muted-foreground">← Back to results</button>
         <div className="mt-3 inline-flex rounded-full border border-warning/35 bg-warning/10 px-3 py-1 text-xs font-semibold tracking-wide text-warning">Simulated practice listing · not a live vacancy</div>
         <h1 className="mt-3 text-3xl font-bold">{job.title}</h1>
         <p className="mt-1 text-muted-foreground">{job.employer} · <MapPin className="inline h-3.5 w-3.5" /> {job.location} · {job.remote}</p>
@@ -57,7 +57,7 @@ function JobPage() {
         <Section title="Preferred qualifications"><List items={job.preferred} /></Section>
       </article>
       <aside className="space-y-4">
-        <div className="rounded-lg border bg-card p-5"><Building2 className="h-6 w-6 text-primary" /><h2 className="mt-3 font-semibold">{emp.name}</h2><p className="text-sm text-muted-foreground">{emp.tagline}</p><dl className="mt-4 space-y-2 text-sm"><div><dt className="text-muted-foreground">Size</dt><dd>{emp.size} employees</dd></div><div><dt className="text-muted-foreground">Headquarters</dt><dd>{emp.hq}</dd></div><div><dt className="text-muted-foreground">Culture</dt><dd>{emp.culture}</dd></div></dl></div>
+        <div className="rounded-lg border bg-card p-5"><Building2 className="h-6 w-6 text-primary" /><h2 className="mt-3 font-semibold">{emp.name}</h2><p className="text-sm text-muted-foreground">{emp.tagline}</p><dl className="mt-4 space-y-2 text-sm"><div><dt className="text-muted-foreground">Size</dt><dd>{/\d/.test(emp.size) ? `${emp.size} employees` : emp.size}</dd></div><div><dt className="text-muted-foreground">Headquarters</dt><dd>{emp.hq}</dd></div><div><dt className="text-muted-foreground">Culture</dt><dd>{emp.culture}</dd></div></dl></div>
         <div className="rounded-lg border bg-card p-5 text-sm"><p className="font-semibold">Practice screening difficulty</p><div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((number) => <span key={number} className={`h-2 flex-1 rounded ${number <= job.difficulty ? "bg-primary" : "bg-muted"}`} />)}</div><p className="mt-2 text-muted-foreground">Practice interview threshold: score {55 + job.difficulty * 5}/100. Fictional employer and role for rehearsal only.</p></div>
       </aside>
     </div>

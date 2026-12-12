@@ -33,7 +33,13 @@ type CloudProfileRow = {
   zip_code: string;
   avatar_data_url: string;
 };
-type CloudPracticeRow = { saved_jobs: string[]; applications: ProgressState["applications"] };
+type CloudPracticeRow = {
+  saved_jobs: string[];
+  applications: ProgressState["applications"];
+  tracker?: ProgressState["tracker"] | null;
+  tombstones?: { applications?: string[]; tracker?: string[]; saved?: string[] } | null;
+  updated_at?: string | null;
+};
 
 export const isSupabaseConfigured = Boolean(URL && KEY && URL.startsWith("https://"));
 
@@ -72,6 +78,7 @@ async function authRequest(path: string, body?: unknown): Promise<AuthResponse> 
   const { url, key } = config();
   const response = await fetch(`${url}/auth/v1/${path}`, {
     method: "POST",
+    signal: AbortSignal.timeout(15000),
     headers: { apikey: key, "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -112,7 +119,24 @@ export async function signUp(email: string, password: string) {
 }
 
 
-export type OAuthProvider = "google" | "azure" | "apple" | "linkedin_oidc";
+export async function requestPasswordReset(email: string, redirectTo?: string) {
+  const target = redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/account?mode=reset` : "");
+  await authRequest("recover", { email, ...(target ? { redirect_to: target } : {}) });
+}
+
+/** Only same-origin relative paths may be used as a post-auth destination. */
+export function safeReturnTo(value: string | null | undefined): string {
+  if (!value) return "/dashboard";
+  try {
+    const decoded = decodeURIComponent(value);
+    if (!decoded.startsWith("/") || decoded.startsWith("//") || decoded.includes("\\")) return "/dashboard";
+    return decoded;
+  } catch {
+    return "/dashboard";
+  }
+}
+
+export type OAuthProvider = "google" | "azure" | "linkedin_oidc";
 
 export function startOAuth(provider: OAuthProvider, redirectTo?: string): void {
   const { url, key } = config();
@@ -129,6 +153,15 @@ export function startOAuth(provider: OAuthProvider, redirectTo?: string): void {
 export async function completeOAuthCallback(): Promise<AuthSession | null> {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const oauthError = params.get("error_description") || params.get("error");
+  if (oauthError) {
+    window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+    throw new Error(
+      /provider is not enabled|unsupported provider/i.test(oauthError)
+        ? "That sign-in option is not enabled yet. Use email, Google, Outlook, or LinkedIn once it is configured."
+        : oauthError.replace(/\+/g, " "),
+    );
+  }
   const accessToken = params.get("access_token");
   const refreshToken = params.get("refresh_token");
   if (!accessToken || !refreshToken) return null;
@@ -202,9 +235,12 @@ export function reconcileCloudProgress(
       avatarDataUrl: profile ? profile.avatar_data_url : local.avatarDataUrl,
       saved: practice ? practice.saved_jobs : local.saved,
       applications: practice ? practice.applications : local.applications,
-      // Tracker/plan are local-first until cloud columns exist; never drop them on sync.
-      tracker: local.tracker ?? [],
+      tracker: practice?.tracker ?? local.tracker ?? [],
       plan: local.plan ?? "free",
+      ...(practice?.updated_at ? { updatedAt: practice.updated_at } : local.updatedAt ? { updatedAt: local.updatedAt } : {}),
+      deletedApplicationIds: practice?.tombstones?.applications ?? local.deletedApplicationIds ?? [],
+      deletedTrackerIds: practice?.tombstones?.tracker ?? local.deletedTrackerIds ?? [],
+      deletedSavedIds: practice?.tombstones?.saved ?? local.deletedSavedIds ?? [],
       ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     },
     needsRepair: !profile || !practice,
@@ -252,6 +288,15 @@ export async function loadCloudProgress(
 export async function saveCloudProgress(progress: ProgressState): Promise<void> {
   const session = await getValidSession();
   if (!session) return;
+  // Never truncate silently: warn so the user knows cloud copy is capped.
+  const truncated: string[] = [];
+  if (progress.resume.length > 15000) truncated.push("resume (15,000 characters in cloud copy)");
+  if (progress.avatarDataUrl.length > 400000) truncated.push("profile photo");
+  if (truncated.length && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("wp-sync-error", {
+      detail: `Cloud copy capped: ${truncated.join(", ")}. The full version stays in this browser.`,
+    }));
+  }
   await Promise.all([
     restRequest("profiles", session, "POST", {
       user_id: session.user.id,
@@ -260,14 +305,32 @@ export async function saveCloudProgress(progress: ProgressState): Promise<void> 
       contact_email: progress.contactEmail.slice(0, 254),
       phone: progress.phone.slice(0, 40),
       city: progress.city.slice(0, 100),
-      state: progress.state.slice(0, 2),
+      state: progress.state.slice(0, 50),
       zip_code: progress.zipCode.slice(0, 10),
       avatar_data_url: progress.avatarDataUrl.slice(0, 400000),
     }),
-    restRequest("practice_data", session, "POST", {
-      user_id: session.user.id,
-      saved_jobs: progress.saved,
-      applications: progress.applications,
-    }),
+    (async () => {
+      const base = {
+        user_id: session.user.id,
+        saved_jobs: progress.saved,
+        applications: progress.applications,
+      };
+      try {
+        await restRequest("practice_data", session, "POST", {
+          ...base,
+          tracker: progress.tracker,
+          tombstones: {
+            applications: progress.deletedApplicationIds ?? [],
+            tracker: progress.deletedTrackerIds ?? [],
+            saved: progress.deletedSavedIds ?? [],
+          },
+          updated_at: progress.updatedAt ?? new Date().toISOString(),
+        });
+      } catch {
+        // Tier 1 migration not applied yet: save the legacy shape rather
+        // than failing the whole sync.
+        await restRequest("practice_data", session, "POST", base);
+      }
+    })(),
   ]);
 }

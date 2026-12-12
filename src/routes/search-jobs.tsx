@@ -5,11 +5,12 @@ import { useRef, useState } from "react";
 import { searchLiveJobs } from "@/lib/jobs.functions";
 import { getValidSession } from "@/lib/supabase";
 import { hasNextPage, liveJobBadge } from "@/lib/live-jobs";
+import { buildIndeedCompanyUrl, buildIndeedSearchUrl, INDEED_DISCLAIMER } from "@/lib/connectivity";
 
 export const Route = createFileRoute("/search-jobs")({
   head: () => ({
     meta: [
-      { title: "Search Jobs — Workforce Prep" },
+      { title: "Live Jobs — Badgester" },
       { name: "description", content: "Search live US-eligible remote job listings and prepare to apply with Workforce Prep." },
       { name: "robots", content: "noindex" },
     ],
@@ -153,7 +154,7 @@ function SearchJobs() {
     <main className="mx-auto max-w-6xl px-4 py-8 md:py-10">
       <div className="max-w-3xl">
         <p className="text-sm font-semibold uppercase tracking-wide text-primary">Live opportunities</p>
-        <h1 className="mt-2 text-3xl font-bold md:text-4xl">Search Jobs</h1>
+        <h1 className="mt-2 text-3xl font-bold md:text-4xl">Live Jobs</h1>
         <p className="mt-3 leading-6 text-muted-foreground">
           Search real openings near your location and remote roles open to US-based candidates. Federal listings are off by default — turn them on below if you want them mixed in.
         </p>
@@ -267,7 +268,7 @@ function SearchJobs() {
                 )}
                 <div className="min-w-0 flex-1">
                   <h3 className="break-words text-lg font-bold leading-snug">{job.title}</h3>
-                  <p className="mt-1 break-words text-sm text-muted-foreground">{job.companyName || "Company not provided"}</p>
+                  <p className="mt-1 break-words text-sm text-muted-foreground">{job.companyName || "Company not provided"}{job.companyName ? <> · <a href={buildIndeedCompanyUrl(job.companyName)} target="_blank" rel="noopener noreferrer" className="underline">Company reviews on Indeed</a></> : null}</p>
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
@@ -301,12 +302,21 @@ function SearchJobs() {
         </div>
       )}
 
+      <section className="mt-10 rounded-xl border bg-card p-5">
+        <h2 className="font-semibold">Continue on Indeed</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">We prep you here; you apply where the jobs live. Open Indeed with this search already filled in, then paste any job link into your tracker on the Dashboard to score yourself against it.</p>
+        <a href={buildIndeedSearchUrl({ query: query.trim(), location: [city.trim(), state.trim()].filter(Boolean).join(", ") })} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex h-10 items-center gap-2 rounded-md border bg-background px-4 text-sm font-semibold hover:bg-muted">
+          Continue on Indeed <ExternalLink className="h-4 w-4" aria-hidden="true" />
+        </a>
+        <p className="mt-2 text-xs text-muted-foreground">{INDEED_DISCLAIMER}</p>
+      </section>
+
       <section className="mt-10 rounded-xl border bg-muted/30 p-5">
         <h2 className="font-semibold">Found a role worth pursuing?</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">Open the original posting first, then bring its description into Interview Prep to practice role-specific questions. Job listings are supplied by an independent third-party source; availability and requirements can change.</p>
         <Link to="/job-prep" className="mt-3 inline-flex h-10 items-center rounded-md border bg-background px-4 text-sm font-semibold hover:bg-muted">Go to Interview Prep</Link>
       </section>
-      <p className="mt-5 text-xs leading-5 text-muted-foreground">Listing sources: Adzuna and JSearch (real job boards), Himalayas (remote), and USAJOBS federal listings when enabled. Workforce Prep is not affiliated with listed employers or job sources. Job data refreshes on the source's schedule and is cached briefly to respect free API allowances.</p>
+      <p className="mt-5 text-xs leading-5 text-muted-foreground">Listing sources: Adzuna and JSearch (real job boards), Himalayas (remote), and USAJOBS federal listings when enabled. Badgester is not affiliated with listed employers or job sources. Job data refreshes on the source's schedule and is cached briefly to respect free API allowances.</p>
     </main>
   );
 }

@@ -5,7 +5,7 @@ import { useProgress } from "@/lib/progress";
 export const Route = createFileRoute("/my-profile")({
   head: () => ({
     meta: [
-      { title: "My Profile — Workforce Prep" },
+      { title: "My Profile — Badgester" },
       { name: "description", content: "Manage your personal career-profile information and profile photo." },
     ],
   }),

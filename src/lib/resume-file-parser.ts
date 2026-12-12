@@ -77,7 +77,11 @@ export async function extractResumeText(file: File): Promise<string> {
     }
   }
 
+  if (extension === "txt" || extension === "md" || extension === "markdown") {
+    return file.text();
+  }
+
   throw new Error(
-    "Please choose a PDF or Word .docx file. You can also paste resume text into the editor below.",
+    "Please choose a PDF, Word .docx, or plain-text (.txt/.md) file. You can also paste resume text into the editor below.",
   );
 }
