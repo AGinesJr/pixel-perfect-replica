@@ -45,6 +45,11 @@ type CloudPracticeRow = {
 
 export const isSupabaseConfigured = Boolean(URL && KEY && URL.startsWith("https://"));
 
+/** Publishable-key config for feature modules (badge API). Null when unset. */
+export function getSupabaseConfig(): { url: string; key: string } | null {
+  return URL && KEY && URL.startsWith("https://") ? { url: URL, key: KEY } : null;
+}
+
 function config() {
   if (!URL || !KEY || !URL.startsWith("https://")) {
     throw new Error("Supabase is not configured. Add VITE_SUPABASE_URL and either VITE_SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY to the app's hosting environment, then rebuild it.");

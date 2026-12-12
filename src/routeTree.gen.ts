@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as BadgeRouteImport } from './routes/badge'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as JobPrepRouteImport } from './routes/job-prep'
@@ -23,6 +24,7 @@ import { Route as ApplyIdRouteImport } from './routes/apply.$id'
 import { Route as InterviewIdRouteImport } from './routes/interview.$id'
 import { Route as JobsIndexRouteImport } from './routes/jobs.index'
 import { Route as JobsIdRouteImport } from './routes/jobs.$id'
+import { Route as VerifySlugRouteImport } from './routes/verify.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -32,6 +34,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BadgeRoute = BadgeRouteImport.update({
+  id: '/badge',
+  path: '/badge',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardRoute = DashboardRouteImport.update({
@@ -94,10 +101,16 @@ const JobsIdRoute = JobsIdRouteImport.update({
   path: '/jobs/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerifySlugRoute = VerifySlugRouteImport.update({
+  id: '/verify/$slug',
+  path: '/verify/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/badge': typeof BadgeRoute
   '/dashboard': typeof DashboardRoute
   '/insights': typeof InsightsRoute
   '/job-prep': typeof JobPrepRoute
@@ -109,11 +122,13 @@ export interface FileRoutesByFullPath {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/verify/$slug': typeof VerifySlugRoute
   '/jobs/': typeof JobsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/badge': typeof BadgeRoute
   '/dashboard': typeof DashboardRoute
   '/insights': typeof InsightsRoute
   '/job-prep': typeof JobPrepRoute
@@ -125,12 +140,14 @@ export interface FileRoutesByTo {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/verify/$slug': typeof VerifySlugRoute
   '/jobs': typeof JobsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/badge': typeof BadgeRoute
   '/dashboard': typeof DashboardRoute
   '/insights': typeof InsightsRoute
   '/job-prep': typeof JobPrepRoute
@@ -142,6 +159,7 @@ export interface FileRoutesById {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/verify/$slug': typeof VerifySlugRoute
   '/jobs/': typeof JobsIndexRoute
 }
 export interface FileRouteTypes {
@@ -149,6 +167,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
+    | '/badge'
     | '/dashboard'
     | '/insights'
     | '/job-prep'
@@ -160,11 +179,13 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/verify/$slug'
     | '/jobs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/account'
+    | '/badge'
     | '/dashboard'
     | '/insights'
     | '/job-prep'
@@ -176,11 +197,13 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/verify/$slug'
     | '/jobs'
   id:
     | '__root__'
     | '/'
     | '/account'
+    | '/badge'
     | '/dashboard'
     | '/insights'
     | '/job-prep'
@@ -192,12 +215,14 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/verify/$slug'
     | '/jobs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
+  BadgeRoute: typeof BadgeRoute
   DashboardRoute: typeof DashboardRoute
   InsightsRoute: typeof InsightsRoute
   JobPrepRoute: typeof JobPrepRoute
@@ -209,6 +234,7 @@ export interface RootRouteChildren {
   ApplyIdRoute: typeof ApplyIdRoute
   InterviewIdRoute: typeof InterviewIdRoute
   JobsIdRoute: typeof JobsIdRoute
+  VerifySlugRoute: typeof VerifySlugRoute
   JobsIndexRoute: typeof JobsIndexRoute
 }
 
@@ -226,6 +252,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/badge': {
+      id: '/badge'
+      path: '/badge'
+      fullPath: '/badge'
+      preLoaderRoute: typeof BadgeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard': {
@@ -312,12 +345,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JobsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verify/$slug': {
+      id: '/verify/$slug'
+      path: '/verify/$slug'
+      fullPath: '/verify/$slug'
+      preLoaderRoute: typeof VerifySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
+  BadgeRoute: BadgeRoute,
   DashboardRoute: DashboardRoute,
   InsightsRoute: InsightsRoute,
   JobPrepRoute: JobPrepRoute,
@@ -329,6 +370,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApplyIdRoute: ApplyIdRoute,
   InterviewIdRoute: InterviewIdRoute,
   JobsIdRoute: JobsIdRoute,
+  VerifySlugRoute: VerifySlugRoute,
   JobsIndexRoute: JobsIndexRoute,
 }
 export const routeTree = rootRouteImport
