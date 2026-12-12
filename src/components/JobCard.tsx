@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Bookmark, MapPin } from "lucide-react";
 import { type Job, fmtSalary } from "@/lib/data";
-import { useProgress } from "@/lib/progress";
+import { applyAward, useProgress } from "@/lib/progress";
 
 export function JobCard({ job }: { job: Job }) {
   const { state, update } = useProgress();
@@ -27,7 +27,13 @@ export function JobCard({ job }: { job: Job }) {
           type="button"
           aria-label={saved ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
           aria-pressed={saved}
-          onClick={() => update((s) => ({ ...s, saved: saved ? s.saved.filter((x) => x !== job.id) : [...s.saved, job.id] }))}
+          onClick={() =>
+            update((s) => {
+              const next = { ...s, saved: saved ? s.saved.filter((x) => x !== job.id) : [...s.saved, job.id] };
+              // +5 once per job; unsaving never claws XP back.
+              return saved ? next : applyAward(next, "save_job", { dedupeKey: `save:${job.id}`, label: "Job saved" });
+            })
+          }
           className={`relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${saved ? "border-success/40 bg-success/10 text-success" : "border-border text-muted-foreground hover:border-primary/50 hover:bg-muted hover:text-foreground"}`}
         >
           <Bookmark className={`h-4 w-4 ${saved ? "fill-current" : ""}`} aria-hidden="true" />

@@ -1,4 +1,5 @@
 import type { ProgressState } from "@/lib/progress";
+import { sanitizeEngagement } from "@/lib/gamification";
 
 const URL = (import.meta.env['VITE_SUPABASE_URL'] as string | undefined)?.replace(/\/$/, "");
 const KEY = (import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] ?? import.meta.env['VITE_SUPABASE_ANON_KEY']) as string | undefined;
@@ -39,6 +40,7 @@ type CloudPracticeRow = {
   tracker?: ProgressState["tracker"] | null;
   tombstones?: { applications?: string[]; tracker?: string[]; saved?: string[] } | null;
   updated_at?: string | null;
+  engagement?: unknown;
 };
 
 export const isSupabaseConfigured = Boolean(URL && KEY && URL.startsWith("https://"));
@@ -241,6 +243,12 @@ export function reconcileCloudProgress(
       deletedApplicationIds: practice?.tombstones?.applications ?? local.deletedApplicationIds ?? [],
       deletedTrackerIds: practice?.tombstones?.tracker ?? local.deletedTrackerIds ?? [],
       deletedSavedIds: practice?.tombstones?.saved ?? local.deletedSavedIds ?? [],
+      // Tier 2 engagement (XP/streak/quests/shortlist); absent pre-migration.
+      ...(practice?.engagement !== undefined && practice?.engagement !== null
+        ? { engagement: sanitizeEngagement(practice.engagement) }
+        : local.engagement
+          ? { engagement: local.engagement }
+          : {}),
       ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     },
     needsRepair: !profile || !practice,
@@ -315,21 +323,30 @@ export async function saveCloudProgress(progress: ProgressState): Promise<void> 
         saved_jobs: progress.saved,
         applications: progress.applications,
       };
+      const tier1 = {
+        ...base,
+        tracker: progress.tracker,
+        tombstones: {
+          applications: progress.deletedApplicationIds ?? [],
+          tracker: progress.deletedTrackerIds ?? [],
+          saved: progress.deletedSavedIds ?? [],
+        },
+        updated_at: progress.updatedAt ?? new Date().toISOString(),
+      };
       try {
         await restRequest("practice_data", session, "POST", {
-          ...base,
-          tracker: progress.tracker,
-          tombstones: {
-            applications: progress.deletedApplicationIds ?? [],
-            tracker: progress.deletedTrackerIds ?? [],
-            saved: progress.deletedSavedIds ?? [],
-          },
-          updated_at: progress.updatedAt ?? new Date().toISOString(),
+          ...tier1,
+          engagement: progress.engagement ?? {},
         });
       } catch {
-        // Tier 1 migration not applied yet: save the legacy shape rather
-        // than failing the whole sync.
-        await restRequest("practice_data", session, "POST", base);
+        try {
+          // Tier 2 migration not applied yet: keep Tier 1 sync working.
+          await restRequest("practice_data", session, "POST", tier1);
+        } catch {
+          // Tier 1 migration not applied yet either: legacy shape rather
+          // than failing the whole sync.
+          await restRequest("practice_data", session, "POST", base);
+        }
       }
     })(),
   ]);

@@ -1,17 +1,27 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Briefcase,
   ChartNoAxesCombined,
   ChevronDown,
   FileText,
+  Flame,
   Gauge,
   MessageSquare,
   Monitor,
+  ListChecks,
   Search,
   UserRound,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import {
+  awardXpNow,
+  engagementOf,
+  levelFor,
+  useProgressSnapshot,
+  xpFor,
+} from "@/lib/progress";
+import { dayKey, streakFor } from "@/lib/gamification";
 
 const primaryNav = [
   { to: "/dashboard", label: "Dashboard", icon: Gauge },
@@ -35,6 +45,20 @@ const profileMenu = [
 ] as const;
 
 export function SiteHeader() {
+  const snapshot = useProgressSnapshot();
+  const xp = xpFor(snapshot);
+  const lv = levelFor(xp);
+  const streak = streakFor(engagementOf(snapshot).activityDays, dayKey(new Date()));
+  const checkinDone = useRef(false);
+  useEffect(() => {
+    if (checkinDone.current) return;
+    checkinDone.current = true;
+    // +10 once per local day; dedupe key makes repeat mounts/devices safe.
+    awardXpNow("daily_checkin", {
+      dedupeKey: `checkin:${dayKey(new Date())}`,
+      label: "Daily check-in",
+    });
+  }, []);
   const [practiceOpen, setPracticeOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -83,6 +107,21 @@ export function SiteHeader() {
           </nav>
 
           <div className="relative flex shrink-0 items-center gap-1 sm:gap-2">
+            <Link
+              to="/dashboard"
+              aria-label={`Level ${lv.level}, ${xp} XP, ${streak.current}-day streak. Open dashboard.`}
+              className="hidden min-h-10 items-center gap-2 rounded-full border border-border bg-muted/40 px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/60 min-[420px]:inline-flex"
+            >
+              <span>Lv {lv.level}</span>
+              <span className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-foreground/15 sm:block" aria-hidden="true">
+                <span className="block h-full rounded-full bg-success" style={{ width: `${Math.round((lv.into / lv.next) * 100)}%` }} />
+              </span>
+              <span className="tabular-nums text-muted-foreground">{xp.toLocaleString()} XP</span>
+              <span className={`inline-flex items-center gap-0.5 tabular-nums ${streak.current > 0 ? "text-warning" : "text-muted-foreground"}`}>
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                {streak.current}
+              </span>
+            </Link>
             <ThemeToggle />
             <Link to="/search-jobs" onClick={closeMenus} aria-label="Live Jobs" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/60 hover:bg-muted sm:px-3">
               <Search className="h-4 w-4" aria-hidden="true" />
@@ -159,6 +198,51 @@ export function SiteHeader() {
         </nav>
       </header>
     </>
+  );
+}
+
+const bottomNav = [
+  { to: "/search-jobs", label: "Live Jobs", icon: Search },
+  { to: "/jobs", label: "Practice", icon: Briefcase },
+  { to: "/dashboard", label: "Dashboard", icon: Gauge },
+  { to: "/dashboard", label: "Tracker", icon: ListChecks, hash: "tracker-heading" },
+  { to: "/my-profile", label: "Profile", icon: UserRound },
+] as const;
+
+/** Thumb-first mobile navigation (hidden at xl where the header nav shows). */
+export function MobileBottomNav() {
+  const pathname = useRouterState({ select: (router) => router.location.pathname });
+  const hash = useRouterState({ select: (router) => router.location.hash });
+  return (
+    <nav
+      aria-label="Mobile navigation"
+      className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur xl:hidden"
+    >
+      <div className="mx-auto grid max-w-xl grid-cols-5">
+        {bottomNav.map((item) => {
+          const { to, label, icon: Icon } = item;
+          const itemHash = "hash" in item ? item.hash : undefined;
+          const active =
+            pathname === to &&
+            (itemHash ? hash.includes(itemHash) : !(to === "/dashboard" && hash.includes("tracker"))) ||
+            (to === "/jobs" && pathname.startsWith("/jobs/"));
+          return (
+            <Link
+              key={label}
+              to={to}
+              {...(itemHash ? { hash: itemHash } : {})}
+              aria-current={active ? "page" : undefined}
+              className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                active ? "text-primary" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              {label}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
   );
 }
 

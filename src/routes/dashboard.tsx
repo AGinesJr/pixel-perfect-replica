@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Award, BriefcaseBusiness, FileText, Lock, MessageSquare } from "lucide-react";
+import { ArrowRight, Award, Bookmark, BriefcaseBusiness, Check, FileText, Flame, Lock, MessageSquare, Target } from "lucide-react";
 import { jobs } from "@/lib/data";
-import { useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
+import { applyAward, canScore, engagementOf, useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
+import { dayKey, nextBestAction, questDoneOn, questForDay, streakFor, XP_AWARDS } from "@/lib/gamification";
 import { parsePastedJobUrl } from "@/lib/connectivity";
 import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
 import { useEffect, useRef, useState } from "react";
@@ -33,6 +34,23 @@ function Dashboard() {
   const saved = jobs.filter((j) => state.saved.includes(j.id));
   const completedInterviews = state.applications.filter((a) => a.interview).length;
   const progressPercent = Math.max(0, Math.min(100, Math.round((lv.into / Math.max(1, lv.next)) * 100)));
+  const eng = engagementOf(state);
+  const today = dayKey(new Date());
+  const streak = streakFor(eng.activityDays, today);
+  const quest = questForDay(today);
+  const questDone = questDoneOn(eng, today);
+  const pendingInterview = state.applications.find(
+    (a) => a.evaluation?.decision === "interview" && !a.interview,
+  );
+  const nextAction = nextBestAction({
+    hasResume: state.resume.length > 200,
+    freeScoreAvailable: canScore(state),
+    pendingInterviewId: pendingInterview?.id ?? null,
+    applications: state.applications.length,
+    quest,
+    questDone,
+    trackerCount: state.tracker.length,
+  });
   const fetchEntitlement = useServerFn(getMyEntitlement);
   const [upgradeNotice, setUpgradeNotice] = useState<"" | "confirming" | "active" | "pending">("");
   const upgradeChecked = useRef(false);
@@ -130,6 +148,51 @@ function Dashboard() {
       </section>
 
 
+      <section aria-label="Today" className="mt-6 grid gap-4 md:grid-cols-3">
+        <article className="rounded-2xl border border-border bg-card p-5">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Flame className={`h-5 w-5 ${streak.current > 0 ? "text-warning" : "text-muted-foreground"}`} aria-hidden="true" />
+            {streak.current}-day streak
+          </p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {streak.activeToday
+              ? `Active today — best streak ${streak.best} day${streak.best === 1 ? "" : "s"}. Progress never resets.`
+              : streak.atRisk
+                ? "One small action today keeps it alive. A single missed day is forgiven — no guilt trips."
+                : "Do one meaningful thing today to start a streak. Five minutes counts."}
+          </p>
+        </article>
+        <article className={`rounded-2xl border p-5 ${questDone ? "border-success/40 bg-success/5" : "border-border bg-card"}`}>
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            {questDone ? <Check className="h-5 w-5 text-success" aria-hidden="true" /> : <Target className="h-5 w-5 text-primary" aria-hidden="true" />}
+            Daily quest{questDone ? " complete" : ""}
+          </p>
+          <p className="mt-2 text-sm font-medium">{quest.title}</p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {questDone ? `+${XP_AWARDS.daily_quest} XP banked. A fresh quest lands tomorrow.` : `${quest.detail} Worth +${XP_AWARDS.daily_quest} bonus XP.`}
+          </p>
+          {!questDone && (
+            <Link to={quest.to} className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
+              {quest.action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          )}
+        </article>
+        <article className="rounded-2xl border border-primary/40 bg-primary/5 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Your next move</p>
+          <p className="mt-2 text-base font-bold">{nextAction.title}</p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{nextAction.detail}</p>
+          {nextAction.to === "/interview/$id" && nextAction.applicationId ? (
+            <Link to="/interview/$id" params={{ id: nextAction.applicationId }} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:brightness-105">
+              {nextAction.action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          ) : (
+            <Link to={nextAction.to as "/profile" | "/jobs" | "/search-jobs" | "/job-prep" | "/dashboard"} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:brightness-105">
+              {nextAction.action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          )}
+        </article>
+      </section>
+
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-primary">Keep moving forward</p><h2 className="mt-1 text-2xl font-bold">Your next three actions</h2></div>
@@ -186,6 +249,23 @@ function Dashboard() {
             </div>
           )}
           {saved.length > 0 && (<><div className="mt-8 flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Saved practice roles</h2><Link to="/jobs" className="text-sm font-semibold text-primary hover:underline">View all</Link></div><div className="mt-3 grid gap-4 md:grid-cols-2">{saved.map((job) => <JobCard key={job.id} job={job} />)}</div></>)}
+          {eng.shortlistSaved.length > 0 && (
+            <>
+              <div className="mt-8 flex items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-xl font-semibold"><Bookmark className="h-5 w-5 text-primary" aria-hidden="true" /> Your live-job shortlist</h2>
+                <Link to="/search-jobs" className="text-sm font-semibold text-primary hover:underline">Swipe more</Link>
+              </div>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                {eng.shortlistSaved.map((job) => (
+                  <article key={job.id} className="rounded-xl border border-border bg-card p-4">
+                    <p className="font-semibold">{job.title}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{job.company}{job.location ? ` · ${job.location}` : ""}</p>
+                    {job.url && <a href={job.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-semibold text-primary underline">Open posting</a>}
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
         </section>
 
         <aside aria-labelledby="achievements-heading">
@@ -195,7 +275,17 @@ function Dashboard() {
             {ach.map((item) => (
               <article key={item.name} className={`flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 ${item.done ? "border-success/35 bg-success/5" : "opacity-80"}`}>
                 {item.done ? <Award className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" /> : <Lock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                <div><p className="text-sm font-semibold">{item.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.desc}</p>{item.done && <p className="mt-1 text-xs font-semibold text-success">Completed</p>}</div>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-baseline justify-between gap-2 text-sm font-semibold">
+                    {item.name}
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{item.current}/{item.target}</span>
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.desc}</p>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`${item.name} progress`} aria-valuemin={0} aria-valuemax={item.target} aria-valuenow={item.current}>
+                    <div className={`h-full rounded-full ${item.done ? "bg-success" : "bg-primary"}`} style={{ width: `${Math.min(100, Math.round((item.current / Math.max(1, item.target)) * 100))}%` }} />
+                  </div>
+                  {item.done && <p className="mt-1 text-xs font-semibold text-success">Completed</p>}
+                </div>
               </article>
             ))}
           </div>
@@ -223,25 +313,39 @@ function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>
     const parsed = parsePastedJobUrl(pasteUrl);
     if (!parsed) { setPasteError("That does not look like a job link. Paste the full URL from Indeed, LinkedIn, Handshake, or a company careers page."); return; }
     setPasteError("");
-    update((s) => ({
-      ...s,
-      tracker: [
-        { id: crypto.randomUUID(), title: parsed.titleGuess || "Saved job", company: parsed.companyGuess || parsed.source, url: parsed.url, stage: "Saved" as TrackerStage, notes: `Saved from ${parsed.source} link. Paste the description into Interview Prep to score against it.`, updatedAt: new Date().toISOString() },
-        ...s.tracker,
-      ],
-    }));
+    const entryId = crypto.randomUUID();
+    update((s) =>
+      applyAward(
+        {
+          ...s,
+          tracker: [
+            { id: entryId, title: parsed.titleGuess || "Saved job", company: parsed.companyGuess || parsed.source, url: parsed.url, stage: "Saved" as TrackerStage, notes: `Saved from ${parsed.source} link. Paste the description into Interview Prep to score against it.`, updatedAt: new Date().toISOString() },
+            ...s.tracker,
+          ],
+        },
+        "save_job",
+        { dedupeKey: `save:tracker:${entryId}`, label: "Job saved to tracker" },
+      ),
+    );
     setPasteUrl("");
   }
   function add(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || !company.trim()) return;
-    update((s) => ({
-      ...s,
-      tracker: [
-        { id: crypto.randomUUID(), title: title.trim(), company: company.trim(), stage: "Saved" as TrackerStage, updatedAt: new Date().toISOString() },
-        ...s.tracker,
-      ],
-    }));
+    const entryId = crypto.randomUUID();
+    update((s) =>
+      applyAward(
+        {
+          ...s,
+          tracker: [
+            { id: entryId, title: title.trim(), company: company.trim(), stage: "Saved" as TrackerStage, updatedAt: new Date().toISOString() },
+            ...s.tracker,
+          ],
+        },
+        "save_job",
+        { dedupeKey: `save:tracker:${entryId}`, label: "Job saved to tracker" },
+      ),
+    );
     setTitle(""); setCompany("");
   }
   return (
@@ -275,7 +379,17 @@ function TrackerBoard({ state, update }: { state: ReturnType<typeof useProgress>
                       Move to
                       <select
                         value={entry.stage}
-                        onChange={(e) => update((s) => ({ ...s, tracker: s.tracker.map((t) => t.id === entry.id ? { ...t, stage: e.target.value as TrackerStage, updatedAt: new Date().toISOString() } : t) }))}
+                        onChange={(e) => {
+                          const stage = e.target.value as TrackerStage;
+                          update((s) =>
+                            applyAward(
+                              { ...s, tracker: s.tracker.map((t) => t.id === entry.id ? { ...t, stage, updatedAt: new Date().toISOString() } : t) },
+                              "tracker_move",
+                              // Once per stage per entry: toggling back and forth cannot farm XP.
+                              { dedupeKey: `tracker-move:${entry.id}:${stage}`, label: `Moved to ${stage}` },
+                            ),
+                          );
+                        }}
                         className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
                       >
                         {TRACKER_STAGES.map((st) => <option key={st} value={st}>{st}</option>)}

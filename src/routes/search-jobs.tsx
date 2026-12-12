@@ -6,6 +6,7 @@ import { searchLiveJobs } from "@/lib/jobs.functions";
 import { getValidSession } from "@/lib/supabase";
 import { hasNextPage, liveJobBadge } from "@/lib/live-jobs";
 import { buildIndeedCompanyUrl, buildIndeedSearchUrl, INDEED_DISCLAIMER } from "@/lib/connectivity";
+import { SwipeShortlist } from "@/components/SwipeShortlist";
 
 export const Route = createFileRoute("/search-jobs")({
   head: () => ({
@@ -88,6 +89,7 @@ function SearchJobs() {
   const [includeFederal, setIncludeFederal] = useState(false);
   const [result, setResult] = useState<SearchResult>({ jobs: [], totalCount: 0, locationSearchAvailable: false, sources: [], hasMore: false });
   const requestId = useRef(0);
+  const [view, setView] = useState<"list" | "deck">("list");
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
@@ -254,6 +256,35 @@ function SearchJobs() {
         </section>
       )}
 
+      {result.jobs.length > 0 && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Results view" className="inline-flex rounded-full border bg-card p-1">
+            <button
+              type="button"
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+              className={`min-h-10 rounded-full px-4 text-sm font-semibold transition-colors ${view === "list" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              List
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "deck"}
+              onClick={() => setView("deck")}
+              className={`min-h-10 rounded-full px-4 text-sm font-semibold transition-colors ${view === "deck" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              Shortlist deck
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">Deck saves go to your shortlist + tracker (+5 XP each).</p>
+        </div>
+      )}
+
+      {view === "deck" && result.jobs.length > 0 ? (
+        <div className="mt-5">
+          <SwipeShortlist jobs={result.jobs} />
+        </div>
+      ) : (
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         {result.jobs.map((job, index) => {
           const salary = formatSalary(job);
@@ -293,6 +324,7 @@ function SearchJobs() {
           );
         })}
       </div>
+      )}
 
       {result.jobs.length > 0 && (
         <div className="mt-7 flex items-center justify-between gap-3">

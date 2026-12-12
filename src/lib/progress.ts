@@ -1,6 +1,21 @@
 import { useEffect, useState, useCallback } from "react";
 import { getStoredSession, getValidSession, loadCloudProgress, saveCloudProgress } from "@/lib/supabase";
 import type { Job } from "@/lib/data";
+import {
+  achievementProgress,
+  awardXp,
+  dayKey,
+  emptyEngagement,
+  ledgerXp,
+  mergeEngagement,
+  sanitizeEngagement,
+  streakFor,
+  type EngagementState,
+  type XpKind,
+} from "@/lib/gamification";
+import { celebrateXp } from "@/lib/celebrate";
+
+export type { EngagementState } from "@/lib/gamification";
 
 export type PracticeMode = "training" | "simulation" | "market-reality";
 
@@ -71,7 +86,13 @@ export type ProgressState = {
   deletedApplicationIds?: string[];
   deletedTrackerIds?: string[];
   deletedSavedIds?: string[];
+  /** Tier 2 addictive layer: XP ledger, streak days, quests, shortlist. */
+  engagement?: EngagementState;
 };
+
+export function engagementOf(s: ProgressState): EngagementState {
+  return s.engagement ?? emptyEngagement;
+}
 
 /**
  * User-scoped storage (Tier 1.2): each signed-in user gets their own key;
@@ -91,6 +112,7 @@ export const emptyProgress: ProgressState = {
   name: "", resume: "", contactEmail: "", phone: "", city: "", state: "",
   zipCode: "", avatarDataUrl: "", saved: [], applications: [], tracker: [],
   plan: "free",
+  engagement: emptyEngagement,
 };
 
 function str(v: unknown, max = 20000): string {
@@ -146,6 +168,7 @@ export function sanitizeProgress(raw: unknown): ProgressState {
     deletedApplicationIds: strArr(r["deletedApplicationIds"]),
     deletedTrackerIds: strArr(r["deletedTrackerIds"]),
     deletedSavedIds: strArr(r["deletedSavedIds"]),
+    engagement: sanitizeEngagement(r["engagement"]),
   };
 }
 
@@ -223,6 +246,7 @@ export function mergeProgress(local: ProgressState, cloud: ProgressState): Progr
     deletedApplicationIds: [...deletedApps],
     deletedTrackerIds: [...deletedTracker],
     deletedSavedIds: [...deletedSaved],
+    engagement: mergeEngagement(engagementOf(local), engagementOf(cloud)),
   };
 }
 
@@ -342,6 +366,9 @@ export function xpFor(s: ProgressState) {
     if (a.interview) xp += 100 + a.interview.overall;
   }
   if (s.resume.length > 200) xp += 50;
+  // Tier 2 ledger (saves, check-ins, quests...). Derived-kind events are
+  // excluded inside ledgerXp so score/interview XP is never doubled.
+  xp += ledgerXp(engagementOf(s));
   return xp;
 }
 
@@ -351,15 +378,92 @@ export function levelFor(xp: number) {
 }
 
 export function achievements(s: ProgressState) {
-  const apps = s.applications;
-  return [
-    { name: "Resume ready", desc: "Add a resume of 200+ characters", done: s.resume.length > 200 },
-    { name: "First application", desc: "Submit your first application", done: apps.length >= 1 },
-    { name: "Got the call", desc: "Earn an interview invitation", done: apps.some((a) => a.evaluation?.decision === "interview") },
-    { name: "Interview complete", desc: "Finish an AI interview", done: apps.some((a) => a.interview) },
-    { name: "Strong performer", desc: "Score 80+ in an interview", done: apps.some((a) => (a.interview?.overall ?? 0) >= 80) },
-    { name: "Persistent", desc: "Submit 5 applications", done: apps.length >= 5 },
-  ];
+  const eng = engagementOf(s);
+  const streak = streakFor(eng.activityDays, dayKey(new Date()));
+  return achievementProgress({
+    resumeReady: s.resume.length > 200,
+    applications: s.applications.length,
+    interviewInvites: s.applications.filter((a) => a.evaluation?.decision === "interview").length,
+    interviewsDone: s.applications.filter((a) => a.interview).length,
+    bestInterview: Math.max(0, ...s.applications.map((a) => a.interview?.overall ?? 0)),
+    savedJobs: s.saved.length + eng.shortlistSaved.length,
+    streak: Math.max(streak.current, streak.best),
+    questsDone: eng.questCompletions.length,
+  });
+}
+
+/**
+ * Apply an XP award to a state being written (inside useProgress update).
+ * Fires the reward toast/confetti for fresh awards, quest completions,
+ * level-ups, and newly unlocked milestones. Returns the next state.
+ */
+export function applyAward(
+  s: ProgressState,
+  kind: XpKind,
+  opts: { dedupeKey: string; label: string; silent?: boolean },
+): ProgressState {
+  const beforeXp = xpFor(s);
+  const beforeLevel = levelFor(beforeXp).level;
+  const beforeDone = new Set(achievements(s).filter((a) => a.done).map((a) => a.name));
+  const result = awardXp(engagementOf(s), kind, { dedupeKey: opts.dedupeKey });
+  let next: ProgressState = { ...s, engagement: result.engagement };
+  if (!result.awarded) return next;
+  const afterLevel = levelFor(xpFor(next)).level;
+  const newAchievements = achievements(next)
+    .filter((a) => a.done && !beforeDone.has(a.name) && !result.engagement.seenAchievements.includes(a.name))
+    .map((a) => a.name);
+  if (newAchievements.length || afterLevel > beforeLevel) {
+    next = {
+      ...next,
+      engagement: {
+        ...result.engagement,
+        seenAchievements: [...new Set([...result.engagement.seenAchievements, ...newAchievements])],
+        celebratedLevel: Math.max(result.engagement.celebratedLevel, afterLevel),
+      },
+    };
+  }
+  if (!opts.silent && typeof window !== "undefined") {
+    celebrateXp({
+      xp: result.xp,
+      label: opts.label,
+      questTitle: result.questCompleted?.title ?? null,
+      levelUp: afterLevel > beforeLevel ? afterLevel : null,
+      newAchievements,
+    });
+  }
+  return next;
+}
+
+/** Standalone award for actions that do not otherwise mutate progress. */
+export function awardXpNow(
+  kind: XpKind,
+  opts: { dedupeKey: string; label: string; silent?: boolean },
+): void {
+  if (typeof window === "undefined") return;
+  const userId = currentUserId();
+  const next = {
+    ...applyAward(readProgress(userId), kind, opts),
+    updatedAt: new Date().toISOString(),
+  };
+  writeProgress(next, userId);
+  window.dispatchEvent(new Event("wp-progress"));
+  if (userId) queueCloudSave(next);
+}
+
+/** Lightweight read-only snapshot (header pill): no cloud sync of its own. */
+export function useProgressSnapshot(): ProgressState {
+  const [state, setState] = useState<ProgressState>(emptyProgress);
+  useEffect(() => {
+    const refresh = () => setState(readProgress());
+    refresh();
+    window.addEventListener("wp-progress", refresh);
+    window.addEventListener("wp-auth", refresh);
+    return () => {
+      window.removeEventListener("wp-progress", refresh);
+      window.removeEventListener("wp-auth", refresh);
+    };
+  }, []);
+  return state;
 }
 
 export function canScore(s: ProgressState): boolean {
