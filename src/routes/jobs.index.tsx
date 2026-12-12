@@ -93,6 +93,6 @@ function Jobs() {
     </div>
     {list.length ? <div className="mt-4 grid gap-4 md:grid-cols-2">{list.map((job) => <JobCard key={job.id} job={job} />)}</div> : <div className="mt-8 rounded-lg border border-dashed p-10 text-center"><h2 className="font-semibold">No practice jobs match those filters</h2><p className="mt-1 text-sm text-muted-foreground">Try a broader keyword, another location, or clear some filters.</p><button type="button" onClick={() => { setQueryText(""); void nav({ search: {} }); }} className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Clear filters</button></div>}
     {totalPages > 1 && <nav aria-label="Job results pages" className="mt-8 flex items-center justify-center gap-3"><button type="button" disabled={page <= 1} onClick={() => goToPage(page - 1)} className="rounded-md border px-4 py-2 text-sm font-semibold disabled:opacity-40">Previous</button><span className="text-sm text-muted-foreground">Page {page} / {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => goToPage(page + 1)} className="rounded-md border px-4 py-2 text-sm font-semibold disabled:opacity-40">Next</button></nav>}
-    <p className="mt-5 text-xs text-muted-foreground">Catalog source: {result.source === "database" ? "Supabase practice catalog" : "bundled practice catalog"}. All roles remain simulated scenarios.</p>
+    <p className="mt-5 text-xs text-muted-foreground">All roles are simulated practice scenarios, not live vacancies.</p>
   </div>;
 }

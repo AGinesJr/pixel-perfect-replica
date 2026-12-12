@@ -11,6 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useState } from "react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const primaryNav = [
   { to: "/dashboard", label: "Dashboard", icon: Gauge },
@@ -69,6 +70,7 @@ export function SiteHeader() {
           </nav>
 
           <div className="relative flex shrink-0 items-center gap-1 sm:gap-2">
+            <ThemeToggle />
             <Link to="/search-jobs" onClick={closeMenus} aria-label="Live listings" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/60 hover:bg-muted sm:px-3">
               <Search className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Live listings</span>

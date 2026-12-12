@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { BriefcaseBusiness, Building2, CalendarDays, ExternalLink, Globe2, MapPin, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { searchLiveJobs } from "@/lib/jobs.functions";
+import { getValidSession } from "@/lib/supabase";
+import { hasNextPage, liveJobBadge } from "@/lib/live-jobs";
 
 export const Route = createFileRoute("/search-jobs")({
   head: () => ({
@@ -38,7 +40,7 @@ type Job = {
   isRemote?: boolean;
 };
 
-type SearchResult = { jobs: Job[]; totalCount: number; locationSearchAvailable: boolean; sources: string[] };
+type SearchResult = { jobs: Job[]; totalCount: number; locationSearchAvailable: boolean; sources: string[]; hasMore: boolean };
 
 const seniorityOptions = ["", "Entry-level", "Mid-level", "Senior", "Manager", "Director", "Executive"];
 const employmentOptions = ["", "Full Time", "Part Time", "Contractor", "Temporary", "Intern", "Volunteer", "Other"];
@@ -83,15 +85,19 @@ function SearchJobs() {
   const [employmentType, setEmploymentType] = useState("");
   const [page, setPage] = useState(1);
   const [includeFederal, setIncludeFederal] = useState(false);
-  const [result, setResult] = useState<SearchResult>({ jobs: [], totalCount: 0, locationSearchAvailable: false, sources: [] });
+  const [result, setResult] = useState<SearchResult>({ jobs: [], totalCount: 0, locationSearchAvailable: false, sources: [], hasMore: false });
+  const requestId = useRef(0);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
 
   async function loadJobs(nextPage = 1) {
+    const id = ++requestId.current;
     setLoading(true);
     setError("");
     try {
+      const session = await getValidSession();
+      if (!session) throw new Error("Please sign in to search live jobs.");
       const data = await getLiveJobs({
         data: {
           query: query.trim(),
@@ -103,23 +109,23 @@ function SearchJobs() {
           employmentType: employmentType as "" | "Full Time" | "Part Time" | "Contractor" | "Temporary" | "Intern" | "Volunteer" | "Other",
           page: nextPage,
           includeFederal,
+          accessToken: session.access_token,
         },
       });
+      if (id !== requestId.current) return;
       setResult(data);
       setPage(nextPage);
       setSearched(true);
     } catch (cause) {
+      if (id !== requestId.current) return;
       setError(cause instanceof Error ? cause.message : "We couldn't load job listings. Please try again.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }
 
-  useEffect(() => {
-    void loadJobs(1);
-    // Load the initial live feed once on page entry.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // No auto-search on mount: live feeds run on small free quotas, so a
+  // search fires only when the user explicitly asks for one.
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,6 +133,7 @@ function SearchJobs() {
   }
 
   function clearFilters() {
+    requestId.current += 1;
     setQuery("");
     setCity("");
     setState("");
@@ -136,15 +143,10 @@ function SearchJobs() {
     setEmploymentType("");
     setIncludeFederal(false);
     setPage(1);
-    setLoading(true);
+    setLoading(false);
     setError("");
-    void getLiveJobs({ data: { query: "", city: "", state: "", zip: "", radius: 25, seniority: "", employmentType: "", page: 1, includeFederal: false } })
-      .then((data) => {
-        setResult(data);
-        setSearched(true);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "We couldn't load job listings."))
-      .finally(() => setLoading(false));
+    setSearched(false);
+    setResult({ jobs: [], totalCount: 0, locationSearchAvailable: false, sources: [], hasMore: false });
   }
 
   return (
@@ -216,16 +218,16 @@ function SearchJobs() {
             </label>
             <button type="button" onClick={clearFilters} className="text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground">Clear filters</button>
           </div>
-          {!result.locationSearchAvailable && <p className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-5 text-muted-foreground">Location matching needs a connected job source. The app administrator can add <code>ADZUNA_APP_ID</code>/<code>ADZUNA_APP_KEY</code> or <code>JSEARCH_API_KEY</code> as server-side environment secrets. Remote listings remain available in the meantime.</p>}
+          {searched && !result.locationSearchAvailable && <p className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-5 text-muted-foreground">Location matching is limited right now, so results lean remote. Try a broader search or check back shortly.</p>}
         </form>
       </section>
 
       <div className="mt-7 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">Current openings</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{loading ? "Getting the latest listings…" : result.totalCount > 0 ? `${result.totalCount.toLocaleString()} matching listings reported by the connected sources` : "Listings update from connected live job feeds."}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loading ? "Getting the latest listings…" : !searched ? "Enter a role or location, then press Search jobs. Nothing is fetched until you ask." : result.totalCount > 0 ? `${result.totalCount.toLocaleString()} matching listings reported by the connected sources` : "Listings update from connected live job feeds."}</p>
         </div>
-        <p className="text-xs text-muted-foreground">Sources: {result.sources.length ? result.sources.join(" + ") : "connecting…"}</p>
+        {searched && <p className="text-xs text-muted-foreground">Sources: {result.sources.length ? result.sources.join(" + ") : "none responded"}</p>}
       </div>
 
       {error && (
@@ -247,7 +249,7 @@ function SearchJobs() {
           <Search className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
           <h3 className="mt-3 font-semibold">No matching jobs found</h3>
           <p className="mt-1 text-sm text-muted-foreground">Try a broader keyword or clear one of the filters.</p>
-          <button type="button" onClick={clearFilters} className="mt-4 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-muted">Show all jobs</button>
+          <button type="button" onClick={clearFilters} className="mt-4 rounded-md border px-4 py-2 text-sm font-semibold hover:bg-muted">Clear filters</button>
         </section>
       )}
 
@@ -269,7 +271,7 @@ function SearchJobs() {
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
-                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{job.isRemote ? "Remote · US eligible" : "Federal government"}</span>
+                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{liveJobBadge(job)}</span>
                 {job.location && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-medium"><MapPin className="h-3 w-3" aria-hidden="true" />{job.location}</span>}
                 {job.employmentType && <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{job.employmentType}</span>}
                 {salary && <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{salary}</span>}
@@ -295,7 +297,7 @@ function SearchJobs() {
         <div className="mt-7 flex items-center justify-between gap-3">
           <button type="button" onClick={() => void loadJobs(page - 1)} disabled={page <= 1 || loading} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-40 hover:bg-muted">Previous</button>
           <span className="text-sm text-muted-foreground">Page {page}</span>
-          <button type="button" onClick={() => void loadJobs(page + 1)} disabled={loading || result.jobs.length === 0} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-40 hover:bg-muted">Next</button>
+          <button type="button" onClick={() => void loadJobs(page + 1)} disabled={!hasNextPage({ page, jobCount: result.jobs.length, hasMore: result.hasMore, loading })} className="h-10 rounded-md border px-4 text-sm font-semibold disabled:opacity-40 hover:bg-muted">Next</button>
         </div>
       )}
 

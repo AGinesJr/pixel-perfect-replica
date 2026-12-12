@@ -6,7 +6,7 @@ import { useProgress, canScore, scoreHistoryFor, type PracticeMode } from "@/lib
 import { UpgradeCta } from "@/components/UpgradeCta";
 import { evaluateApplication } from "@/lib/ai.functions";
 import { jobPayload } from "@/lib/job-payload";
-import { getStoredSession } from "@/lib/supabase";
+import { getValidSession } from "@/lib/supabase";
 
 export const Route = createFileRoute("/apply/$id")({
   loader: ({ params }) => {
@@ -52,7 +52,7 @@ function Apply() {
     e.preventDefault();
     setErr(""); setBusy(true);
     try {
-      const evaluation = await evaluate({ data: { job: jobPayload(job), resume, coverLetter: cover, mode, accessToken: getStoredSession()?.access_token } });
+      const evaluation = await evaluate({ data: { job: jobPayload(job), resume, coverLetter: cover, mode, accessToken: (await getValidSession())?.access_token } });
       const id = crypto.randomUUID();
       update((s) => ({
         ...s,

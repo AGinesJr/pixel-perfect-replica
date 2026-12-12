@@ -2,8 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Award, BriefcaseBusiness, FileText, Lock, MessageSquare } from "lucide-react";
 import { jobs } from "@/lib/data";
 import { useProgress, xpFor, levelFor, achievements, TRACKER_STAGES, type TrackerStage } from "@/lib/progress";
-import { UpgradeCta } from "@/components/UpgradeCta";
-import { useState } from "react";
+import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
+import { useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { getMyEntitlement } from "@/lib/billing.functions";
+import { getValidSession } from "@/lib/supabase";
 import { JobCard } from "@/components/JobCard";
 
 export const Route = createFileRoute("/dashboard")({
@@ -29,6 +32,49 @@ function Dashboard() {
   const saved = jobs.filter((j) => state.saved.includes(j.id));
   const completedInterviews = state.applications.filter((a) => a.interview).length;
   const progressPercent = Math.max(0, Math.min(100, Math.round((lv.into / Math.max(1, lv.next)) * 100)));
+  const fetchEntitlement = useServerFn(getMyEntitlement);
+  const [upgradeNotice, setUpgradeNotice] = useState<"" | "confirming" | "active" | "pending">("");
+  const upgradeChecked = useRef(false);
+
+  // Stripe success redirect: /dashboard?upgraded=1. The webhook may land a
+  // few seconds after the redirect, so poll server entitlement briefly and
+  // refresh the cached plan from server truth.
+  useEffect(() => {
+    if (upgradeChecked.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("upgraded") !== "1") return;
+    upgradeChecked.current = true;
+    window.history.replaceState({}, document.title, window.location.pathname);
+    setUpgradeNotice("confirming");
+    let cancelled = false;
+    void (async () => {
+      for (let attempt = 0; attempt < 6 && !cancelled; attempt += 1) {
+        try {
+          const session = await getValidSession();
+          if (!session) break;
+          const entitlement = await fetchEntitlement({
+            data: { accessToken: session.access_token },
+          });
+          if (entitlement.available && entitlement.plan === "pro") {
+            update((current) => ({
+              ...current,
+              plan: entitlement.plan,
+              ...(entitlement.freeScoreUsedAt
+                ? { freeScoreUsedAt: entitlement.freeScoreUsedAt }
+                : {}),
+            }));
+            if (!cancelled) setUpgradeNotice("active");
+            return;
+          }
+        } catch {
+          // Keep polling; the banner explains the pending state.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (!cancelled) setUpgradeNotice("pending");
+    })();
+    return () => { cancelled = true; };
+  }, [fetchEntitlement, update]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">
@@ -42,6 +88,24 @@ function Dashboard() {
           Find a practice role <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </header>
+
+      {upgradeNotice && (
+        <section aria-live="polite" className="mt-6 rounded-2xl border border-success/40 bg-success/10 p-5">
+          <h2 className="font-semibold">
+            {upgradeNotice === "active"
+              ? "Welcome to Pro — you're all set."
+              : upgradeNotice === "confirming"
+                ? "Payment received — confirming your Pro access…"
+                : "Payment received — Pro is still confirming."}
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {upgradeNotice === "active"
+              ? "Re-scoring, voice mock interviews, and the application tracker are unlocked."
+              : "This usually takes a few seconds. If Pro features are still locked in a minute, refresh this page or check Account settings."}
+          </p>
+          {upgradeNotice === "active" && <div className="mt-3"><ManageBillingButton /></div>}
+        </section>
+      )}
 
       <section aria-label="Career practice overview" className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-2xl border border-border bg-hero p-5 text-foreground dark:text-ink-foreground sm:col-span-2">

@@ -153,7 +153,7 @@ function LiveInner({ job, scoring, onFinish, onSwitchToManual, voiceOnly = false
       {transcript.length > 0 && (
         <div className="space-y-3">
           {transcript.map((m, i) => (
-            <div key={i} className={m.role === "candidate" ? "ml-auto max-w-[85%] rounded-lg bg-ink px-4 py-3 text-ink-foreground" : "max-w-[85%] rounded-lg border bg-card px-4 py-3"}>
+            <div key={i} className={m.role === "candidate" ? "ml-auto max-w-[85%] rounded-lg border border-border bg-ink px-4 py-3 text-ink-foreground" : "max-w-[85%] rounded-lg border bg-card px-4 py-3"}>
               <p className="mb-1 text-xs font-semibold opacity-70">{m.role === "candidate" ? "You" : "AI interviewer"}</p>
               <p className="whitespace-pre-wrap text-sm">{m.text}</p>
             </div>

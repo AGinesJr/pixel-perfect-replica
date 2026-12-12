@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useProgress, type ProgressState } from "@/lib/progress";
-import { completeOAuthCallback, getStoredSession, isSupabaseConfigured, signIn, signOut, startOAuth, type OAuthProvider } from "@/lib/supabase";
+import { completeOAuthCallback, getStoredSession, getValidSession, isSupabaseConfigured, signIn, signOut, startOAuth, type OAuthProvider } from "@/lib/supabase";
+import { useServerFn } from "@tanstack/react-start";
+import { getMyEntitlement } from "@/lib/billing.functions";
+import { ManageBillingButton, UpgradeCta } from "@/components/UpgradeCta";
 
 export const Route = createFileRoute("/account")({
   head: () => ({
@@ -39,6 +42,31 @@ function Account() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [profileNotice, setProfileNotice] = useState("");
+  const fetchEntitlement = useServerFn(getMyEntitlement);
+  const [billing, setBilling] = useState<{
+    available: boolean;
+    plan: "free" | "pro";
+    status: string;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    hasBillingAccount: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!userEmail) { setBilling(null); return; }
+    let active = true;
+    void (async () => {
+      const session = await getValidSession();
+      if (!session || !active) return;
+      try {
+        const entitlement = await fetchEntitlement({ data: { accessToken: session.access_token } });
+        if (active) setBilling(entitlement);
+      } catch {
+        // Billing status is best-effort here; checkout/portal re-check server-side.
+      }
+    })();
+    return () => { active = false; };
+  }, [userEmail, fetchEntitlement]);
 
   useEffect(() => {
     let active = true;
@@ -242,6 +270,39 @@ function Account() {
         {message && <p role="status" className="mt-3 text-sm text-muted-foreground">{message}</p>}
         {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       </section>
+
+      {userEmail && (
+        <section className="mt-6 rounded-lg border bg-card p-6">
+          <h2 className="text-lg font-semibold">Billing</h2>
+          {billing === null ? (
+            <p className="mt-3 text-sm text-muted-foreground">Checking billing status…</p>
+          ) : billing.available && billing.plan === "pro" ? (
+            <div className="mt-3">
+              <p className="text-sm leading-6 text-muted-foreground">
+                You are on <span className="font-semibold text-foreground">Pro — $19.99/month</span>
+                {billing.currentPeriodEnd
+                  ? billing.cancelAtPeriodEnd
+                    ? `, cancelling on ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.`
+                    : `, renewing on ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.`
+                  : "."}
+              </p>
+              <div className="mt-4"><ManageBillingButton /></div>
+            </div>
+          ) : billing.available && billing.hasBillingAccount ? (
+            <div className="mt-3">
+              <p className="text-sm leading-6 text-muted-foreground">
+                You are on the free plan. Your billing account is still available for invoices and payment methods.
+              </p>
+              <div className="mt-4 flex flex-col gap-4">
+                <ManageBillingButton />
+                <UpgradeCta feature="Pro" />
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4"><UpgradeCta feature="Pro" /></div>
+          )}
+        </section>
+      )}
 
       <section className="mt-6 rounded-lg border bg-card p-6">
         <h2 className="text-lg font-semibold">Your data</h2>

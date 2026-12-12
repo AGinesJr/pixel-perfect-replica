@@ -1,33 +1,85 @@
-
+// ElevenLabs voice-session token issuer.
+//
+// Tier 0 hardening: Pro entitlement is required (subscriptions table via
+// service role), session starts are rate-limited per user, and CORS is an
+// allowlist instead of "*". Set ALLOWED_ORIGINS (comma-separated) in the
+// function secrets to override the defaults for a custom domain.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Content-Type": "application/json",
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://career-compass-ai-5798.lovable.app",
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://127.0.0.1:5173",
+];
 
-function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: corsHeaders,
-  });
+function allowedOrigins(): string[] {
+  const configured = Deno.env.get("ALLOWED_ORIGINS");
+  if (!configured) return DEFAULT_ALLOWED_ORIGINS;
+  return configured
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+}
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin")?.replace(/\/$/, "");
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Headers":
+      "authorization, apikey, content-type, x-client-info",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Content-Type": "application/json",
+    Vary: "Origin",
+  };
+  if (origin && allowedOrigins().includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+// Per-instance fixed-window limiter: bounds credit burn from one account
+// even before a shared store exists. 6 session starts per hour.
+const RATE_LIMIT = 6;
+const RATE_WINDOW_MS = 60 * 60 * 1000;
+const buckets = new Map<string, { count: number; resetAt: number }>();
+
+function rateLimited(userId: string): boolean {
+  const now = Date.now();
+  const bucket = buckets.get(userId);
+  if (!bucket || bucket.resetAt <= now) {
+    if (buckets.size >= 10000) {
+      for (const [key, value] of buckets) {
+        if (value.resetAt <= now) buckets.delete(key);
+      }
+    }
+    buckets.set(userId, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return false;
+  }
+  if (bucket.count >= RATE_LIMIT) return true;
+  bucket.count += 1;
+  return false;
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
+  const headers = corsHeaders(req);
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers });
 
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers });
+  }
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed." }, 405);
+  }
+  // Browser callers from non-allowlisted origins get no CORS grant; reject
+  // explicitly so the failure is diagnosable instead of a silent CORS error.
+  const origin = req.headers.get("Origin")?.replace(/\/$/, "");
+  if (origin && !allowedOrigins().includes(origin)) {
+    return jsonResponse({ error: "Origin not allowed." }, 403);
   }
 
   try {
     const authorization = req.headers.get("Authorization");
-
     if (!authorization?.startsWith("Bearer ")) {
       return jsonResponse({ error: "Sign in to start a voice interview." }, 401);
     }
@@ -36,7 +88,7 @@ Deno.serve(async (req: Request) => {
     const supabaseKey =
       Deno.env.get("SUPABASE_ANON_KEY") ??
       Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
-
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const elevenLabsKey = Deno.env.get("ELEVENLABS_API_KEY");
     const agentId = Deno.env.get("ELEVENLABS_AGENT_ID");
 
@@ -44,7 +96,6 @@ Deno.serve(async (req: Request) => {
       console.error("Supabase URL or public key is missing.");
       return jsonResponse({ error: "Voice interviews are not configured." }, 500);
     }
-
     if (!elevenLabsKey || !agentId) {
       console.error("ElevenLabs secrets are missing.");
       return jsonResponse({ error: "Voice interviews are not configured." }, 500);
@@ -53,16 +104,62 @@ Deno.serve(async (req: Request) => {
     // Validate the caller's Supabase access token.
     const supabase = createClient(supabaseUrl, supabaseKey, {
       global: { headers: { Authorization: authorization } },
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
-
     const { data, error } = await supabase.auth.getUser();
-
     if (error || !data.user) {
-      return jsonResponse({ error: "Your session is invalid. Please sign in again." }, 401);
+      return jsonResponse(
+        { error: "Your session is invalid. Please sign in again." },
+        401,
+      );
+    }
+
+    // Pro check against server entitlement truth. Fail closed: without a
+    // readable subscriptions row nobody burns ElevenLabs credits.
+    if (!serviceRoleKey) {
+      console.error("SUPABASE_SERVICE_ROLE_KEY is missing.");
+      return jsonResponse({ error: "Voice interviews are not configured." }, 500);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: rows, error: entitlementError } = await admin
+      .from("subscriptions")
+      .select("status,current_period_end")
+      .eq("user_id", data.user.id)
+      .limit(1);
+    if (entitlementError) {
+      console.error("Entitlement lookup failed:", entitlementError.message);
+      return jsonResponse(
+        { error: "Voice interviews are not available right now." },
+        503,
+      );
+    }
+    const row = rows?.[0] as
+      | { status?: string; current_period_end?: string | null }
+      | undefined;
+    const graceMs = 72 * 60 * 60 * 1000;
+    const periodOk =
+      !row?.current_period_end ||
+      Date.parse(row.current_period_end) + graceMs > Date.now();
+    const isPro =
+      (row?.status === "active" || row?.status === "trialing") && periodOk;
+    if (!isPro) {
+      return jsonResponse(
+        {
+          error:
+            "Voice mock interviews are a Pro feature. Upgrade to Pro ($19.99/month) to unlock them.",
+          code: "PRO_REQUIRED",
+        },
+        403,
+      );
+    }
+
+    if (rateLimited(data.user.id)) {
+      return jsonResponse(
+        { error: "Voice session limit reached for now. Try again later." },
+        429,
+      );
     }
 
     // Request a short-lived WebRTC token. Never send the API key to the browser.
@@ -78,8 +175,6 @@ Deno.serve(async (req: Request) => {
     });
 
     if (!elevenLabsResponse.ok) {
-      // Do not return upstream details to the browser; log a bounded diagnostic
-      // in Supabase Function Logs so agent/key/permission failures can be found.
       const upstreamDetails = await elevenLabsResponse.text().catch(() => "");
       console.error(
         "ElevenLabs token request failed:",
@@ -88,7 +183,8 @@ Deno.serve(async (req: Request) => {
       );
       return jsonResponse(
         {
-          error: "ElevenLabs could not start a session. Check your agent configuration.",
+          error:
+            "ElevenLabs could not start a session. Check your agent configuration.",
           code: "ELEVENLABS_TOKEN_REQUEST_FAILED",
           upstreamStatus: elevenLabsResponse.status,
         },
@@ -97,7 +193,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const result = await elevenLabsResponse.json();
-
     if (typeof result.token !== "string" || !result.token) {
       console.error("ElevenLabs returned no session token.");
       return jsonResponse({ error: "No voice session token was returned." }, 502);
@@ -112,6 +207,9 @@ Deno.serve(async (req: Request) => {
       "elevenlabs-session failed:",
       error instanceof Error ? error.message : "Unknown error",
     );
-    return jsonResponse({ error: "Unable to start the voice interview right now." }, 500);
+    return jsonResponse(
+      { error: "Unable to start the voice interview right now." },
+      500,
+    );
   }
 });
