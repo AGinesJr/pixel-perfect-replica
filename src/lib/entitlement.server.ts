@@ -59,7 +59,7 @@ export async function verifiedUser(
   }
 }
 
-async function serviceRest(
+export async function serviceRest(
   path: string,
   init: { method: string; body?: unknown; prefer?: string },
 ): Promise<Response | null> {
@@ -270,7 +270,8 @@ export async function releaseFreeScore(userId: string, claimedAt: string): Promi
 
 /** Student verification rows (Tier 1.16). Service-role only writes. */
 export type StudentVerification = {
-  email: string;
+  // Column name in public.student_verifications (Tier 1 migration).
+  student_email: string;
   verified_at: string;
   next_due_at: string;
   status: string;
@@ -279,7 +280,7 @@ export async function getStudentVerification(
   userId: string,
 ): Promise<{ available: boolean; row: StudentVerification | null }> {
   const res = await serviceRest(
-    `student_verifications?user_id=eq.${encodeURIComponent(userId)}&select=email,verified_at,next_due_at,status`,
+    `student_verifications?user_id=eq.${encodeURIComponent(userId)}&select=student_email,verified_at,next_due_at,status`,
     { method: "GET" },
   );
   if (!res || !res.ok) return { available: false, row: null };
@@ -295,7 +296,7 @@ export async function upsertStudentVerification(
   const nextDue = new Date(now.getTime() + 92 * 24 * 60 * 60 * 1000);
   const body = {
     user_id: userId,
-    email,
+    student_email: email,
     verified_at: now.toISOString(),
     next_due_at: nextDue.toISOString(),
     status: "verified",
@@ -307,5 +308,5 @@ export async function upsertStudentVerification(
   });
   if (!res || !res.ok) return null;
   const rows = (await res.json().catch(() => null)) as StudentVerification[] | null;
-  return Array.isArray(rows) && rows[0] ? rows[0] : { email, verified_at: body.verified_at, next_due_at: body.next_due_at, status: "verified" };
+  return Array.isArray(rows) && rows[0] ? rows[0] : { student_email: email, verified_at: body.verified_at, next_due_at: body.next_due_at, status: "verified" };
 }

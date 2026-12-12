@@ -21,7 +21,9 @@ import { isStudentEmail, studentVerificationDue } from "./pricing";
  * unlock Pro is configured: STRIPE_SECRET_KEY, STRIPE_PRICE_ID,
  * STRIPE_WEBHOOK_SECRET, and the Supabase entitlement store
  * (SUPABASE_SERVICE_ROLE_KEY + Tier 0 migration). Nobody pays for nothing.
- * APP_BASE_URL is optional: redirect URLs derive from the request origin.
+ * APP_BASE_URL is required on a custom domain; when unset, redirect URLs
+ * derive from the request only for trusted Lovable/localhost hosts (see
+ * resolveAppBaseUrl) so spoofed Origin headers cannot steer Stripe.
  */
 const NOT_LIVE_MESSAGE =
   "Subscriptions are not live yet. The free resume score is available now; Pro opens once billing is connected.";
@@ -343,6 +345,6 @@ export const getStudentStatus = createServerFn({ method: "POST" })
       verified: Boolean(row && row.status === "verified"),
       due: Boolean(row && studentVerificationDue(row.verified_at)),
       nextDueAt: row?.next_due_at ?? null,
-      email: row?.email ?? null,
+      email: row?.student_email ?? null,
     };
   });

@@ -239,3 +239,18 @@ lovable-badge,
 iframe[src*="lovable.dev"][title*="badge" i] {
   display: none !important;
 }
+
+/* Print / save-as-PDF (share page): content only, no app chrome. */
+@media print {
+  header,
+  footer,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  main {
+    padding-bottom: 0 !important;
+  }
+}

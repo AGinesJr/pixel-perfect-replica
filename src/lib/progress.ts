@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { getStoredSession, getValidSession, loadCloudProgress, saveCloudProgress } from "@/lib/supabase";
 import type { Job } from "@/lib/data";
+import { normalizeProfileLink } from "@/lib/profile-links";
 
 export type PracticeMode = "training" | "simulation" | "market-reality";
 
@@ -60,6 +61,13 @@ export type ProgressState = {
   state: string;
   zipCode: string;
   avatarDataUrl: string;
+  /** User-pasted profile URLs (https-only, brand-host checked). */
+  linkedinUrl: string;
+  indeedUrl: string;
+  handshakeUrl: string;
+  portfolioUrl: string;
+  /** Opt-in: show the profile links above on public share pages. */
+  shareProfileLinks: boolean;
   saved: string[];
   applications: Application[];
   tracker: TrackerEntry[];
@@ -89,7 +97,9 @@ export function progressKeyFor(userId: string | null | undefined): string {
 
 export const emptyProgress: ProgressState = {
   name: "", resume: "", contactEmail: "", phone: "", city: "", state: "",
-  zipCode: "", avatarDataUrl: "", saved: [], applications: [], tracker: [],
+  zipCode: "", avatarDataUrl: "", linkedinUrl: "", indeedUrl: "",
+  handshakeUrl: "", portfolioUrl: "", shareProfileLinks: false,
+  saved: [], applications: [], tracker: [],
   plan: "free",
 };
 
@@ -137,6 +147,11 @@ export function sanitizeProgress(raw: unknown): ProgressState {
     state: str(r["state"], 50),
     zipCode: str(r["zipCode"], 10),
     avatarDataUrl: str(r["avatarDataUrl"], 600000),
+    linkedinUrl: normalizeProfileLink("linkedin", str(r["linkedinUrl"], 500)),
+    indeedUrl: normalizeProfileLink("indeed", str(r["indeedUrl"], 500)),
+    handshakeUrl: normalizeProfileLink("handshake", str(r["handshakeUrl"], 500)),
+    portfolioUrl: normalizeProfileLink("portfolio", str(r["portfolioUrl"], 500)),
+    shareProfileLinks: r["shareProfileLinks"] === true,
     saved: strArr(r["saved"]),
     applications,
     tracker,

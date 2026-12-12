@@ -84,10 +84,45 @@ export function normalizeBaseUrl(value: string | null | undefined): string {
 }
 
 /**
- * Resolve the public base URL for Stripe redirects. A valid APP_BASE_URL
- * wins; otherwise derive from the incoming request (Origin header, then
- * forwarded host/proto, then the request URL) so Stripe always receives
- * absolute URLs even when APP_BASE_URL is unset.
+ * Hosts trusted for the request-derived fallback below: local dev and the
+ * Lovable hosting domains the app actually runs on. Anything else must be
+ * named explicitly in APP_BASE_URL.
+ */
+function isTrustedFallbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "[::1]" ||
+    host.endsWith(".lovable.app") ||
+    host.endsWith(".lovable.dev") ||
+    host.endsWith(".lovableproject.com")
+  );
+}
+
+function normalizeFallbackBaseUrl(value: string | null | undefined): string {
+  const normalized = normalizeBaseUrl(value);
+  if (!normalized) return "";
+  try {
+    return isTrustedFallbackHost(new URL(normalized).hostname) ? normalized : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Resolve the public base URL for Stripe redirects.
+ *
+ * A valid APP_BASE_URL (operator-configured, any https origin) always
+ * wins and is REQUIRED in production on a custom domain. When it is
+ * unset, the fallback derives from the incoming request (Origin header,
+ * then forwarded host/proto, then the request URL) — but only for
+ * trusted fallback hosts (localhost / *.lovable.app / *.lovable.dev /
+ * *.lovableproject.com). Origin and forwarded-host headers are
+ * attacker-controllable, so trusting them for arbitrary hosts would let
+ * a crafted request point Stripe's success/return URL at a phishing
+ * site. An untrusted fallback resolves to "" and billing reports
+ * not-live instead of redirecting somewhere unverified.
  */
 export function resolveAppBaseUrl(input: {
   configured?: string | null | undefined;
@@ -99,15 +134,15 @@ export function resolveAppBaseUrl(input: {
 }): string {
   const configured = normalizeBaseUrl(input.configured);
   if (configured) return configured;
-  const origin = normalizeBaseUrl(input.origin);
+  const origin = normalizeFallbackBaseUrl(input.origin);
   if (origin) return origin;
   const host = (input.forwardedHost || input.host || "").split(",")[0]?.trim();
   if (host && /^[a-z0-9.-]+(?::\d+)?$/i.test(host)) {
     const proto = (input.forwardedProto || "https").split(",")[0]?.trim().toLowerCase();
-    const fromHost = normalizeBaseUrl(`${proto === "http" ? "http" : "https"}://${host}`);
+    const fromHost = normalizeFallbackBaseUrl(`${proto === "http" ? "http" : "https"}://${host}`);
     if (fromHost) return fromHost;
   }
-  return normalizeBaseUrl(input.requestUrl);
+  return normalizeFallbackBaseUrl(input.requestUrl);
 }
 
 export function buildCheckoutForm(input: {

@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useProgress } from "@/lib/progress";
+import { validateProfileLink, type ProfileLinkKind } from "@/lib/profile-links";
+import { ShareProfilePanel } from "@/components/ShareProfilePanel";
 
 export const Route = createFileRoute("/my-profile")({
   head: () => ({
@@ -59,6 +61,14 @@ function MyProfile() {
   const [region, setRegion] = useState("");
   const [zipCode, setZipCode] = useState("");
   const [avatarDataUrl, setAvatarDataUrl] = useState("");
+  const [links, setLinks] = useState<Record<ProfileLinkKind, string>>({
+    linkedin: "",
+    indeed: "",
+    handshake: "",
+    portfolio: "",
+  });
+  const [shareProfileLinks, setShareProfileLinks] = useState(false);
+  const [linkError, setLinkError] = useState("");
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileNotice, setProfileNotice] = useState("");
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -72,7 +82,14 @@ function MyProfile() {
     setRegion(state.state);
     setZipCode(state.zipCode);
     setAvatarDataUrl(state.avatarDataUrl);
-  }, [ready, state.name, state.contactEmail, state.phone, state.city, state.state, state.zipCode, state.avatarDataUrl]);
+    setLinks({
+      linkedin: state.linkedinUrl,
+      indeed: state.indeedUrl,
+      handshake: state.handshakeUrl,
+      portfolio: state.portfolioUrl,
+    });
+    setShareProfileLinks(state.shareProfileLinks);
+  }, [ready, state.name, state.contactEmail, state.phone, state.city, state.state, state.zipCode, state.avatarDataUrl, state.linkedinUrl, state.indeedUrl, state.handshakeUrl, state.portfolioUrl, state.shareProfileLinks]);
 
   useEffect(() => {
     const onSyncError = (event: Event) => {
@@ -102,6 +119,18 @@ function MyProfile() {
 
   function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const normalized = {} as Record<ProfileLinkKind, string>;
+    for (const kind of ["linkedin", "indeed", "handshake", "portfolio"] as ProfileLinkKind[]) {
+      const result = validateProfileLink(kind, links[kind]);
+      if (!result.ok) {
+        setLinkError(result.error);
+        setProfileSaved(false);
+        return;
+      }
+      normalized[kind] = result.url;
+    }
+    setLinkError("");
+    setLinks(normalized);
     update((current) => ({
       ...current,
       name: name.trim(),
@@ -111,6 +140,11 @@ function MyProfile() {
       state: region.trim().toUpperCase(),
       zipCode: zipCode.trim(),
       avatarDataUrl,
+      linkedinUrl: normalized.linkedin,
+      indeedUrl: normalized.indeed,
+      handshakeUrl: normalized.handshake,
+      portfolioUrl: normalized.portfolio,
+      shareProfileLinks,
     }));
     setProfileSaved(true);
     setProfileNotice("Your profile was saved in this browser. If signed in, cloud sync is also being attempted.");
@@ -178,10 +212,61 @@ function MyProfile() {
               </label>
             </div>
           </div>
+          <fieldset className="space-y-4 border-t pt-5">
+            <legend className="font-semibold">Profile links</legend>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Paste your own profile URLs. We only store and display them back — no sign-in,
+              scraping, or affiliation with these services. Links must start with https:// and
+              named profiles must be on that service's own site.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(
+                [
+                  ["linkedin", "LinkedIn profile URL", "https://www.linkedin.com/in/you"],
+                  ["indeed", "Indeed profile URL", "https://www.indeed.com/…"],
+                  ["handshake", "Handshake profile URL", "https://app.joinhandshake.com/…"],
+                  ["portfolio", "Portfolio URL", "https://your-site.example"],
+                ] as [ProfileLinkKind, string, string][]
+              ).map(([kind, label, placeholder]) => (
+                <label key={kind} className="block">
+                  <span className="font-semibold">{label}</span>
+                  <input
+                    type="url"
+                    inputMode="url"
+                    value={links[kind]}
+                    maxLength={500}
+                    placeholder={placeholder}
+                    onChange={(event) => {
+                      setLinks((current) => ({ ...current, [kind]: event.target.value }));
+                      setProfileSaved(false);
+                    }}
+                    className="mt-2 h-10 w-full rounded-md border bg-background px-3"
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={shareProfileLinks}
+                onChange={(event) => {
+                  setShareProfileLinks(event.target.checked);
+                  setProfileSaved(false);
+                }}
+                className="mt-0.5 h-4 w-4"
+              />
+              <span>
+                Show these links on my public share page. Off by default — links stay private
+                to your profile until you opt in and save.
+              </span>
+            </label>
+            {linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
+          </fieldset>
           {profileNotice && <p role="status" className="text-sm text-muted-foreground">{profileNotice}</p>}
           <button disabled={!ready || photoBusy} className="h-11 rounded-md bg-primary px-6 font-semibold text-primary-foreground disabled:opacity-50">{profileSaved ? "Profile saved ✓" : "Save profile"}</button>
         </form>
       </section>
+      <ShareProfilePanel state={state} />
     </div>
   );
 }

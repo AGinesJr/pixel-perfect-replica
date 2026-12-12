@@ -1,0 +1,52 @@
+name: Security checks
+
+# Zero-break audit tooling (Tier 2): secret scanning + dependency audit.
+# Runs on PRs, pushes to main, weekly (new advisories land without code
+# changes), and on demand. Read-only permissions throughout.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # Full history so the scan sees every commit in the PR/push.
+          # Note: a long-rotated Lovable key exists in old public history
+          # (rotated Dec 11, 2026). History is NOT rewritten (Lovable
+          # desync, no gain once rotated); if this job flags that known
+          # historical value, add a fingerprint allowlist entry for that
+          # specific finding — never a broad path/rule allowlist.
+          fetch-depth: 0
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    name: Dependency audit (bun audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Audit dependencies (fail on high/critical)
+        run: bun audit --audit-level=high
