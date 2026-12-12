@@ -54,14 +54,15 @@
 :root {
   color-scheme: light;
   --radius: 0.75rem;
-  /* Light is the first-visit default; the toggle applies .dark when selected. */
+  /* Dark navy/cyan/lime is the identity and first-visit default (see lib/theme.ts);
+     these light tokens are the fully-supported alternative when chosen. */
   --background: #F8FAFC;
   --foreground: #172033;
   --card: #FFFFFF;
   --card-foreground: #172033;
   --popover: #FFFFFF;
   --popover-foreground: #172033;
-  --primary: #087E91;
+  --primary: #066A7A;
   --primary-foreground: #FFFFFF;
   --secondary: #E8EEF4;
   --secondary-foreground: #263449;
@@ -77,20 +78,20 @@
   --ink-foreground: #FFFFFF;
   --border: #D7E0EA;
   --input: #CBD5E1;
-  --ring: #087E91;
-  --chart-1: #087E91;
+  --ring: #066A7A;
+  --chart-1: #066A7A;
   --chart-2: #4B8B35;
   --chart-3: #4777C7;
   --chart-4: #B86B13;
   --chart-5: #8765B8;
   --sidebar: #FFFFFF;
   --sidebar-foreground: #172033;
-  --sidebar-primary: #087E91;
+  --sidebar-primary: #066A7A;
   --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: #EEF2F7;
   --sidebar-accent-foreground: #263449;
   --sidebar-border: #D7E0EA;
-  --sidebar-ring: #087E91;
+  --sidebar-ring: #066A7A;
   --gradient-hero: linear-gradient(135deg, #F8FAFC 0%, #EAF4F8 58%, #DDF4F6 100%);
   --motion-fast: 160ms;
   --motion-standard: 220ms;

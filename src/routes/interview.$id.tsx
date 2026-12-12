@@ -7,7 +7,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { jobs } from "@/lib/data";
 import { useProgress } from "@/lib/progress";
 import { interviewTurn, interviewFeedback } from "@/lib/ai.functions";
-import { getStoredSession } from "@/lib/supabase";
+import { getValidSession } from "@/lib/supabase";
+import { UpgradeCta } from "@/components/UpgradeCta";
 import { jobPayload } from "@/lib/job-payload";
 import { ScoreBar } from "./applications.$id";
 
@@ -164,7 +165,7 @@ function Interview() {
     const revision = ++turnRevision.current;
     setBusy(true); setErr("");
     try {
-      const r = await turn({ data: { job: jobPayload(job), resume: app.resume, history: h, accessToken: getStoredSession()?.access_token } });
+      const r = await turn({ data: { job: jobPayload(job), resume: app.resume, history: h, accessToken: (await getValidSession())?.access_token } });
       if (revision !== turnRevision.current) return;
       setHistory([...h, { role: "interviewer", text: r.question }]);
       if (r.done) setDone(true);
@@ -172,9 +173,10 @@ function Interview() {
     finally { if (revision === turnRevision.current) setBusy(false); }
   }
 
+  const isPro = state.plan === "pro";
   useEffect(() => {
-    if (ready && app && !app.interview && !started.current) { started.current = true; next([]); }
-  }, [ready, app]); // eslint-disable-line
+    if (ready && isPro && app && !app.interview && !started.current) { started.current = true; next([]); }
+  }, [ready, app, isPro]); // eslint-disable-line
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [history, busy]);
 
   useEffect(() => {
@@ -336,7 +338,7 @@ function Interview() {
     if (!job || !app) return;
     setBusy(true); setErr("");
     try {
-      const r = await feedback({ data: { job: jobPayload(job), history, accessToken: getStoredSession()?.access_token } });
+      const r = await feedback({ data: { job: jobPayload(job), history, accessToken: (await getValidSession())?.access_token } });
       update((s) => ({ ...s, applications: s.applications.map((a) => (a.id === id ? { ...a, interview: r } : a)) }));
     } catch (e) { setErr(e instanceof Error ? e.message : "Error"); }
     finally { setBusy(false); }
@@ -351,9 +353,9 @@ function Interview() {
       <div className="mx-auto max-w-4xl px-4 py-8">
         <p className="text-sm text-muted-foreground">Interview feedback</p>
         <h1 className="text-3xl font-bold">{job.title} · {job.employer}</h1>
-        <div className="mt-6 rounded-lg bg-hero p-6 text-ink-foreground">
+        <div className="mt-6 rounded-lg border border-border bg-hero p-6 text-foreground">
           <p className="font-display text-5xl font-bold">{r.overall}<span className="text-xl">/100</span></p>
-          <p className="mt-2 text-ink-foreground/85">{r.summary}</p>
+          <p className="mt-2 text-foreground/85">{r.summary}</p>
         </div>
         <div className="mt-6 space-y-3">
           {r.scores.map((s) => (
@@ -369,6 +371,19 @@ function Interview() {
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">{r.improvements.map((i) => <li key={i}>{i}</li>)}</ol>
         </div>
         <Link to="/jobs" className="mt-6 inline-block font-semibold text-primary">Apply to another role →</Link>
+      </div>
+    );
+  }
+
+  if (!isPro) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-8">
+        <h1 className="text-2xl font-bold">Interview: {job.title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{job.employer} · practice simulation</p>
+        <div className="mt-6">
+          <UpgradeCta feature="Mock interviews" />
+        </div>
+        <Link to="/dashboard" className="mt-6 inline-block font-semibold text-primary">Back to dashboard →</Link>
       </div>
     );
   }
@@ -395,7 +410,7 @@ function Interview() {
             {liveError && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{liveError}</p>}
             {err && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{err}</p>}
             <div className="max-h-80 space-y-3 overflow-y-auto rounded-md border p-3">
-              {history.length ? history.map((message, index) => <div key={message.role + "-" + index} className={message.role === "candidate" ? "ml-auto max-w-[90%] rounded-md bg-ink px-3 py-2 text-ink-foreground" : "max-w-[90%] rounded-md bg-muted px-3 py-2"}><p className="mb-1 text-xs font-semibold">{message.role === "candidate" ? "You" : "AI recruiter"}</p><p className="whitespace-pre-wrap text-sm">{message.text}</p></div>) : <p className="text-sm text-muted-foreground">Start the live interview to begin your conversation.</p>}
+              {history.length ? history.map((message, index) => <div key={message.role + "-" + index} className={message.role === "candidate" ? "ml-auto max-w-[90%] rounded-md border border-border bg-ink px-3 py-2 text-ink-foreground" : "max-w-[90%] rounded-md bg-muted px-3 py-2"}><p className="mb-1 text-xs font-semibold">{message.role === "candidate" ? "You" : "AI recruiter"}</p><p className="whitespace-pre-wrap text-sm">{message.text}</p></div>) : <p className="text-sm text-muted-foreground">Start the live interview to begin your conversation.</p>}
             </div>
             {liveConversation.status === "connected" && !done && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => liveConversation.setMuted(!liveConversation.isMuted)} className="h-10 rounded-md border px-4 text-sm font-semibold">{liveConversation.isMuted ? "Unmute microphone" : "Mute microphone"}</button>
@@ -427,7 +442,7 @@ function Interview() {
 
       <div className="mt-6 space-y-4">
         {history.map((m, i) => (
-          <div key={i} className={m.role === "candidate" ? "ml-auto max-w-[85%] rounded-lg bg-ink px-4 py-3 text-ink-foreground" : "max-w-[85%] rounded-lg border bg-card px-4 py-3"}>
+          <div key={i} className={m.role === "candidate" ? "ml-auto max-w-[85%] rounded-lg border border-border bg-ink px-4 py-3 text-ink-foreground" : "max-w-[85%] rounded-lg border bg-card px-4 py-3"}>
             <p className="mb-1 text-xs font-semibold opacity-70">{m.role === "candidate" ? "You" : "Hiring manager"}</p>
             <p className="whitespace-pre-wrap text-sm">{m.text}</p>
             {m.role === "interviewer" && speechOutputSupported && (

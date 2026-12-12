@@ -330,8 +330,8 @@ function Insights() {
 
       {dashboard?.apiKeyConfigured === false && (
         <div className="mt-5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm leading-6">
-          <p className="font-semibold">Set up the free BLS API key before public launch</p>
-          <p className="mt-1 text-muted-foreground">This preview can use the public BLS endpoint without a key, but unregistered access is limited to 25 requests per day. Register for a free key and add it as the server-side secret <code className="rounded bg-muted px-1 py-0.5">BLS_API_KEY</code> in Lovable to support more reliable public use. Never expose it in browser code.</p>
+          <p className="font-semibold">Market data is on the public endpoint</p>
+          <p className="mt-1 text-muted-foreground">Statistics come from the U.S. Bureau of Labor Statistics public endpoint, which has a daily request limit. If figures stop refreshing, check back later — cached data remains available in the meantime.</p>
         </div>
       )}
 

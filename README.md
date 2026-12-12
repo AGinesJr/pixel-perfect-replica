@@ -111,6 +111,16 @@ The app currently exports and deletes browser-local practice data. **Account-lev
 
 Before public production use, finish and test authentication, per-user database access, cloud persistence, account deletion, rate limiting/abuse controls, privacy and retention disclosures, accessible error handling, and verified labor-market data integrations with source and timestamp metadata. An authenticated, role-protected AI operations console for monitoring and tuning recruiter behavior is also not yet implemented; do not expose gateway keys or admin controls in the browser. Do not claim these are implemented until they are configured and tested.
 
+## Workforce Prep Pro billing ($19.99/month)
+
+Free tier: one resume score. Pro unlocks re-scoring, voice mock interviews,
+and the application tracker. Entitlement truth is server-side (Stripe
+webhook -> Supabase `subscriptions`); the browser plan flag is only a cache.
+Checkout stays disabled until the webhook secret, service-role key, and
+entitlement migration are in place — see `docs/tier0-billing-setup.md` for
+the exact setup and test-mode verification steps. Dark navy/cyan/lime is
+the default theme; light mode is available from the header toggle.
+
 ## Monetization setup (Despia + AdMob + AdSense)
 
 The code supports two separate ad paths:

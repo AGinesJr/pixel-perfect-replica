@@ -5,7 +5,7 @@ import LiveInterview from "@/components/LiveInterview";
 import type { InterviewMsg, VoiceJob } from "@/lib/live-interview";
 import { useRef, useState } from "react";
 import { interviewFeedback } from "@/lib/ai.functions";
-import { getStoredSession } from "@/lib/supabase";
+import { getValidSession } from "@/lib/supabase";
 import { useProgress } from "@/lib/progress";
 import { UpgradeCta } from "@/components/UpgradeCta";
 
@@ -111,7 +111,7 @@ function JobPrep() {
     setBusy(true);
     setError("");
     try {
-      const result = await getFeedback({ data: { job, history: transcript.map((message) => ({ role: message.role, text: message.text })), accessToken: getStoredSession()?.access_token } });
+      const result = await getFeedback({ data: { job, history: transcript.map((message) => ({ role: message.role, text: message.text })), accessToken: (await getValidSession())?.access_token } });
       setFeedback(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate feedback. Please try again.");

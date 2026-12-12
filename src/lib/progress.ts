@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { getStoredSession, loadCloudProgress, saveCloudProgress } from "@/lib/supabase";
+import { getStoredSession, getValidSession, loadCloudProgress, saveCloudProgress } from "@/lib/supabase";
 
 export type PracticeMode = "training" | "simulation" | "market-reality";
 
@@ -128,7 +128,17 @@ export function useProgress() {
             (a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt),
           );
           const saved = [...new Set([...cloud.progress.saved, ...latestLocal.saved])];
-          const progress = { ...cloud.progress, saved, applications };
+          const progress = {
+            ...cloud.progress,
+            saved,
+            applications,
+            // Plan cache may have been refreshed from server entitlement
+            // while the cloud read was in flight; never revert it here.
+            plan: latestLocal.plan,
+            ...(latestLocal.freeScoreUsedAt
+              ? { freeScoreUsedAt: latestLocal.freeScoreUsedAt }
+              : {}),
+          };
           const hasLocalOnlyData =
             applications.length !== cloud.progress.applications.length ||
             saved.length !== cloud.progress.saved.length;
@@ -154,11 +164,43 @@ export function useProgress() {
       }
     };
 
+    // Plan truth lives on the server (Stripe webhook -> subscriptions);
+    // localStorage plan/freeScoreUsedAt are only a cache of it. When the
+    // entitlement store is readable it overwrites the cache in both
+    // directions; when it is not configured yet the cache is left alone
+    // for UX, while server endpoints still enforce Pro.
+    const syncEntitlement = async () => {
+      const session = await getValidSession();
+      if (!session) return;
+      try {
+        const { getMyEntitlement } = await import("@/lib/billing.functions");
+        const entitlement = await getMyEntitlement({
+          data: { accessToken: session.access_token },
+        });
+        if (!active || !entitlement.available) return;
+        const current = read();
+        const next: ProgressState = {
+          ...current,
+          plan: entitlement.plan,
+          ...(entitlement.freeScoreUsedAt
+            ? { freeScoreUsedAt: entitlement.freeScoreUsedAt }
+            : {}),
+        };
+        if (!entitlement.freeScoreUsedAt) delete next.freeScoreUsedAt;
+        localStorage.setItem(KEY, JSON.stringify(next));
+        setState(next);
+        window.dispatchEvent(new Event("wp-progress"));
+      } catch {
+        // Entitlement refresh is best-effort; server checks remain authoritative.
+      }
+    };
+
     const onLocalProgress = () => setState(read());
-    const onAuthChange = () => { void syncFromCloud(); };
+    const onAuthChange = () => { void syncFromCloud(); void syncEntitlement(); };
     window.addEventListener("wp-progress", onLocalProgress);
     window.addEventListener("wp-auth", onAuthChange);
     void syncFromCloud();
+    void syncEntitlement();
     return () => {
       active = false;
       window.removeEventListener("wp-progress", onLocalProgress);

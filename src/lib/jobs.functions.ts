@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { checkRateLimit, rateLimitError } from "./rate-limit";
+import { verifiedUser } from "./entitlement.server";
 
 type Job = {
   guid?: string; title?: string; companyName?: string; companyLogo?: string | null;
@@ -19,10 +21,11 @@ type USAJobsDescriptor = {
   UserArea?: { Details?: { JobSummary?: string; MajorDuties?: string; Requirements?: string } };
 };
 type USAJobsResponse = { SearchResult?: { SearchResultCountAll?: number; SearchResultItems?: Array<{ MatchedObjectDescriptor?: USAJobsDescriptor }> } };
-type SearchResult = { jobs: Job[]; totalCount: number; expiresAt: number; locationSearchAvailable: boolean; sources: string[] };
+type SearchResult = { jobs: Job[]; totalCount: number; expiresAt: number; locationSearchAvailable: boolean; sources: string[]; hasMore: boolean };
 
 const cache = new Map<string, SearchResult>();
-const CACHE_MS = 15 * 60 * 1000;
+const CACHE_MS = 30 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 200;
 const searchInput = z.object({
   query: z.string().trim().max(120).default(""),
   city: z.string().trim().max(80).default(""),
@@ -31,9 +34,10 @@ const searchInput = z.object({
   radius: z.number().int().min(5).max(100).default(25),
   seniority: z.enum(["", "Entry-level", "Mid-level", "Senior", "Manager", "Director", "Executive"]).default(""),
   employmentType: z.enum(["", "Full Time", "Part Time", "Contractor", "Temporary", "Intern", "Volunteer", "Other"]).default(""),
-  page: z.number().int().min(1).max(100).default(1),
+  page: z.number().int().min(1).max(20).default(1),
   // Federal listings are opt-in: they muddy the board for most seekers.
   includeFederal: z.boolean().default(false),
+  accessToken: z.string().max(4096).optional(),
 });
 
 function formatUSAJobs(job: USAJobsDescriptor): Job | null {
@@ -242,20 +246,28 @@ async function fetchJSearch(
 export const searchLiveJobs = createServerFn({ method: "GET" })
   .validator((input: unknown) => searchInput.parse(input))
   .handler(async ({ data }) => {
-    const cacheKey = JSON.stringify(data);
+    // Auth required: live feeds run on tiny free quotas (Adzuna/JSearch),
+    // so anonymous traffic must not be able to burn them.
+    const user = await verifiedUser(data.accessToken);
+    if (!user) throw new Error("Please sign in to search live jobs.");
+    const { accessToken: _accessToken, ...search } = data;
+    const cacheKey = JSON.stringify(search);
     const cached = cache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached;
-    const locationName = data.zip || [data.city, data.state].filter(Boolean).join(", ");
-    const stateOnly = !data.zip && !data.city && Boolean(data.state);
+    // Rate-limit only cache misses — those are the calls that spend quota.
+    const r = checkRateLimit(`jobs:user:${user.id}`, 30, 60 * 60 * 1000);
+    if (!r.allowed) throw rateLimitError(r.retryAfterSeconds);
+    const locationName = search.zip || [search.city, search.state].filter(Boolean).join(", ");
+    const stateOnly = !search.zip && !search.city && Boolean(search.state);
     const usaJobsConfigured = Boolean(process.env["USAJOBS_API_KEY"] && process.env["USAJOBS_USER_AGENT"]);
     const adzunaConfigured = Boolean(process.env["ADZUNA_APP_ID"] && process.env["ADZUNA_APP_KEY"]);
     const jsearchConfigured = Boolean(process.env["JSEARCH_API_KEY"]);
     const empty = Promise.resolve({ jobs: [], totalCount: 0 });
     const [adzunaResult, jsearchResult, remoteResult, federalResult] = await Promise.allSettled([
-      adzunaConfigured ? fetchAdzuna(data) : empty,
-      jsearchConfigured ? fetchJSearch(data) : empty,
-      fetchHimalayas(data),
-      data.includeFederal && usaJobsConfigured ? fetchUSAJobs(data, locationName, stateOnly) : empty,
+      adzunaConfigured ? fetchAdzuna(search) : empty,
+      jsearchConfigured ? fetchJSearch(search) : empty,
+      fetchHimalayas(search),
+      search.includeFederal && usaJobsConfigured ? fetchUSAJobs(search, locationName, stateOnly) : empty,
     ]);
     const settled = (r: PromiseSettledResult<{ jobs: Job[]; totalCount: number }>) =>
       r.status === "fulfilled" ? r.value : null;
@@ -273,18 +285,40 @@ export const searchLiveJobs = createServerFn({ method: "GET" })
       seen.add(key);
       return true;
     });
+    const totalCount = (adzuna?.totalCount ?? 0) + (jsearch?.totalCount ?? 0) + (remote?.totalCount ?? 0) + (federal?.totalCount ?? 0);
     const result: SearchResult = {
       jobs: deduplicated,
-      totalCount: (adzuna?.totalCount ?? 0) + (jsearch?.totalCount ?? 0) + (remote?.totalCount ?? 0) + (federal?.totalCount ?? 0),
+      totalCount,
       expiresAt: Date.now() + CACHE_MS,
       locationSearchAvailable: adzunaConfigured || jsearchConfigured || usaJobsConfigured,
       sources: [
         ...(adzunaConfigured && adzuna ? ["Adzuna"] : []),
         ...(jsearchConfigured && jsearch ? ["JSearch"] : []),
         ...(remote ? ["Himalayas"] : []),
-        ...(data.includeFederal && usaJobsConfigured && federal ? ["USAJOBS"] : []),
+        ...(search.includeFederal && usaJobsConfigured && federal ? ["USAJOBS"] : []),
       ],
+      // Sources page at ~25 results; another page exists only while the
+      // reported totals reach past this page and this page came back full-ish.
+      hasMore: deduplicated.length > 0 && search.page < 20 && totalCount > search.page * 25,
     };
-    cache.set(cacheKey, result);
+    // Never cache a partial failure: a quota-dead source must be retried on
+    // the next search instead of serving a degraded result for 30 minutes.
+    const partialFailure =
+      (adzunaConfigured && !adzuna) ||
+      (jsearchConfigured && !jsearch) ||
+      !remote ||
+      (search.includeFederal && usaJobsConfigured && !federal);
+    if (!partialFailure) {
+      if (cache.size >= CACHE_MAX_ENTRIES) {
+        const now = Date.now();
+        for (const [key, value] of cache) if (value.expiresAt <= now) cache.delete(key);
+        while (cache.size >= CACHE_MAX_ENTRIES) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
+      }
+      cache.set(cacheKey, result);
+    }
     return result;
   });

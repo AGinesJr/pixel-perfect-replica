@@ -47,6 +47,13 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      // Stripe webhooks need the raw body for signature verification, so
+      // they bypass the TanStack handler (and its server-fn CSRF filter).
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/api/stripe-webhook") {
+        const { handleStripeWebhook } = await import("./lib/stripe-webhook.server");
+        return await handleStripeWebhook(request);
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
