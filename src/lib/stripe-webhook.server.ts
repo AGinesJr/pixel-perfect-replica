@@ -90,6 +90,25 @@ export async function handleStripeWebhook(request: Request): Promise<Response> {
   }
 
   let { status, priceId, currentPeriodEnd, cancelAtPeriodEnd } = action;
+  const planKind =
+    action.planKind === "student" || action.planKind === "semester" || action.planKind === "pro"
+      ? action.planKind
+      : null;
+  // One-time semester pass: paid checkout grants 4 months, no auto-renew.
+  if (
+    action.type === "checkout.session.completed" &&
+    planKind === "semester" &&
+    !action.subscriptionId
+  ) {
+    if (action.paymentStatus !== "paid") {
+      return json({ received: true, ignored: "semester-unpaid" }, 200);
+    }
+    const end = new Date();
+    end.setMonth(end.getMonth() + 4);
+    status = "active";
+    currentPeriodEnd = end.toISOString();
+    cancelAtPeriodEnd = true;
+  }
   // Checkout completion carries no subscription status; fetch it so plan
   // reflects Stripe truth (active/trialing) rather than assuming payment.
   if (action.type === "checkout.session.completed" && action.subscriptionId) {
@@ -111,6 +130,7 @@ export async function handleStripeWebhook(request: Request): Promise<Response> {
     ...(priceId ? { price_id: priceId } : {}),
     ...(currentPeriodEnd ? { current_period_end: currentPeriodEnd } : {}),
     ...(cancelAtPeriodEnd !== null ? { cancel_at_period_end: cancelAtPeriodEnd } : {}),
+    ...(planKind ? { plan_kind: planKind } : {}),
   });
   if (!written) return json({ error: "Entitlement store unavailable." }, 503);
 

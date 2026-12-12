@@ -37,7 +37,7 @@ export const Route = createFileRoute("/")({
           "Practice the job search before it counts. Rehearse applications, improve resume alignment, practice AI interviews, and build career confidence with explainable feedback.",
       },
       { name: "robots", content: "index,follow,max-image-preview:large" },
-      { property: "og:title", content: "Workforce Prep | Career Practice & Interview Simulator" },
+      { property: "og:title", content: "Workforce Prep | Workforce Prep" },
       {
         property: "og:description",
         content:

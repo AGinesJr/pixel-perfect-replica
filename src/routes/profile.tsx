@@ -10,9 +10,9 @@ import { rankJobsForResume } from "@/lib/resume-job-matching";
 export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
-      { title: "Resume Studio — Workforce Prep" },
+      { title: "Resume Studio — Badgester" },
       { name: "description", content: "Edit, score, and match your resume to career-practice jobs in one workspace." },
-      { property: "og:title", content: "Resume Studio — Workforce Prep" },
+      { property: "og:title", content: "Resume Studio — Badgester" },
       { property: "og:description", content: "Edit, score, and match your resume to career-practice jobs in one workspace." },
     ],
   }),
@@ -147,7 +147,7 @@ function Profile() {
           <input
             ref={resumeFileRef}
             type="file"
-            accept=".pdf,.doc,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword"
+            accept=".pdf,.doc,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword"
             onChange={(event) => void handleResumeUpload(event.target.files?.[0])}
             className="sr-only"
             id="resume-file-upload"

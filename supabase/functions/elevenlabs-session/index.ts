@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     });
     const { data: rows, error: entitlementError } = await admin
       .from("subscriptions")
-      .select("status,current_period_end")
+      .select("status,current_period_end,plan_kind")
       .eq("user_id", data.user.id)
       .limit(1);
     if (entitlementError) {
@@ -136,7 +136,7 @@ Deno.serve(async (req: Request) => {
       );
     }
     const row = rows?.[0] as
-      | { status?: string; current_period_end?: string | null }
+      | { status?: string; current_period_end?: string | null; plan_kind?: string | null }
       | undefined;
     const graceMs = 72 * 60 * 60 * 1000;
     const periodOk =
@@ -148,11 +148,51 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(
         {
           error:
-            "Voice mock interviews are a Pro feature. Upgrade to Pro ($19.99/month) to unlock them.",
+            "Voice mock interviews are a paid feature. Upgrade to Pro ($19.99/month) or the Student plan ($9.99/month) to unlock them.",
           code: "PRO_REQUIRED",
         },
         403,
       );
+    }
+
+    // Monthly voice-minute caps (Tier 1.16): Pro 180, Student/Semester 90.
+    // Reserve a 15-minute session up front; fail closed when the usage
+    // store is unavailable so credits cannot burn unbounded.
+    const capMinutes = row?.plan_kind === "student" || row?.plan_kind === "semester" ? 90 : 180;
+    const month = new Date().toISOString().slice(0, 7);
+    const { data: usageRows, error: usageError } = await admin
+      .from("voice_usage")
+      .select("minutes_reserved,sessions")
+      .eq("user_id", data.user.id)
+      .eq("month", month)
+      .limit(1);
+    if (usageError) {
+      console.error("Voice usage lookup failed:", usageError.message);
+      return jsonResponse({ error: "Voice interviews are not available right now." }, 503);
+    }
+    const used = usageRows?.[0]?.minutes_reserved ?? 0;
+    if (used + 15 > capMinutes) {
+      return jsonResponse(
+        {
+          error: `You have used your ${capMinutes} voice minutes for this month. They reset next month.`,
+          code: "VOICE_CAP_REACHED",
+        },
+        403,
+      );
+    }
+    const { error: reserveError } = await admin.from("voice_usage").upsert(
+      {
+        user_id: data.user.id,
+        month,
+        minutes_reserved: used + 15,
+        sessions: (usageRows?.[0]?.sessions ?? 0) + 1,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,month" },
+    );
+    if (reserveError) {
+      console.error("Voice usage reserve failed:", reserveError.message);
+      return jsonResponse({ error: "Voice interviews are not available right now." }, 503);
     }
 
     if (rateLimited(data.user.id)) {

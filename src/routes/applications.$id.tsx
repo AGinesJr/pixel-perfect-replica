@@ -5,9 +5,9 @@ import { useProgress } from "@/lib/progress";
 export const Route = createFileRoute("/applications/$id")({
   head: () => ({
     meta: [
-      { title: "Application result — Workforce Prep" },
+      { title: "Application result — Badgester" },
       { name: "description", content: "See how the AI recruiter scored your practice application." },
-      { property: "og:title", content: "Application result — Workforce Prep" },
+      { property: "og:title", content: "Application result — Badgester" },
       { property: "og:description", content: "Transparent recruiter scoring for your practice application." },
       { name: "robots", content: "noindex" },
     ],
@@ -31,7 +31,7 @@ function AppResult() {
   const { state, ready } = useProgress();
   if (!ready) return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
   const app = state.applications.find((a) => a.id === id);
-  const job = app && jobs.find((j) => j.id === app.jobId);
+  const job = app && (app.jobSnapshot ?? jobs.find((j) => j.id === app.jobId));
   if (!app || !job || !app.evaluation) return <div className="p-10 text-center">Application not found. <Link to="/dashboard" className="text-primary">Go to dashboard</Link></div>;
   const ev = app.evaluation;
   const l = label[ev.decision];

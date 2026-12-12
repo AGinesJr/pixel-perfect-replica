@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { achievements, levelFor, xpFor, type ProgressState } from "./progress";
+import { achievements, emptyProgress, levelFor, mergeProgress, sanitizeProgress, xpFor, type ProgressState } from "./progress";
 import { reconcileCloudProgress } from "./supabase";
 
 const emptyState: ProgressState = {
@@ -117,6 +117,9 @@ describe("cloud progress reconciliation", () => {
     zipCode: "32801",
     avatarDataUrl: "local-photo",
     saved: ["local-job"],
+    deletedApplicationIds: [],
+    deletedTrackerIds: [],
+    deletedSavedIds: [],
   };
 
   it("preserves local practice data when only the cloud profile exists", () => {
@@ -169,5 +172,41 @@ describe("cloud progress reconciliation", () => {
       saved: ["cloud-job"],
       applications: [],
     });
+  });
+});
+
+describe("sanitizeProgress", () => {
+  it("rejects non-objects and validates fields", () => {
+    expect(sanitizeProgress(null).applications).toEqual([]);
+    expect(sanitizeProgress("x").plan).toBe("free");
+    const s = sanitizeProgress({ plan: "pro", resume: 42 });
+    expect(s.plan).toBe("pro");
+    expect(s.resume).toBe("");
+  });
+  it("drops malformed applications/tracker rows", () => {
+    const s = sanitizeProgress({
+      applications: [{ id: "a", jobId: "j" }, { id: 1 }, null],
+      tracker: [{ id: "t", title: "X", stage: "Bogus" }],
+    });
+    expect(s.applications).toHaveLength(1);
+    expect(s.tracker[0]?.stage).toBe("Saved");
+  });
+});
+
+describe("mergeProgress", () => {
+  it("unions rows and honors tombstones", () => {
+    const local = { ...emptyProgress, tracker: [{ id: "t1", title: "A", company: "", stage: "Saved" as const, updatedAt: "2026-01-01" }], deletedTrackerIds: ["t2"] };
+    const cloud = { ...emptyProgress, tracker: [
+      { id: "t2", title: "B", company: "", stage: "Saved" as const, updatedAt: "2026-01-02" },
+      { id: "t3", title: "C", company: "", stage: "Applied" as const, updatedAt: "2026-01-03" },
+    ] };
+    const merged = mergeProgress(local, cloud);
+    expect(merged.tracker.map((t) => t.id).sort()).toEqual(["t1", "t3"]);
+  });
+  it("newer updatedAt wins profile fields", () => {
+    const local = { ...emptyProgress, resume: "new", updatedAt: "2026-02-01T00:00:00Z" };
+    const cloud = { ...emptyProgress, resume: "old", updatedAt: "2026-01-01T00:00:00Z" };
+    expect(mergeProgress(local, cloud).resume).toBe("new");
+    expect(mergeProgress(cloud, local).resume).toBe("new");
   });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { getStoredSession, getValidSession, loadCloudProgress, saveCloudProgress } from "@/lib/supabase";
+import type { Job } from "@/lib/data";
 
 export type PracticeMode = "training" | "simulation" | "market-reality";
 
@@ -29,17 +30,12 @@ export type Application = {
   coverLetter: string;
   evaluation?: Evaluation;
   interview?: InterviewResult;
+  /** Snapshot so DB-only catalog jobs still resolve in interview/feedback. */
+  jobSnapshot?: Job;
 };
 
 export const TRACKER_STAGES = [
-  "Saved",
-  "Applied",
-  "Screening",
-  "Interview",
-  "Offer",
-  "Accepted",
-  "Rejected",
-  "Withdrawn",
+  "Saved","Applied","Screening","Interview","Offer","Accepted","Rejected","Withdrawn",
 ] as const;
 export type TrackerStage = (typeof TRACKER_STAGES)[number];
 
@@ -69,91 +65,225 @@ export type ProgressState = {
   tracker: TrackerEntry[];
   plan: Plan;
   freeScoreUsedAt?: string;
+  /** Last local mutation; drives cloud-vs-local merge (no unconditional overwrite). */
+  updatedAt?: string;
+  /** Tombstones so deletions propagate instead of resurrecting on union merge. */
+  deletedApplicationIds?: string[];
+  deletedTrackerIds?: string[];
+  deletedSavedIds?: string[];
 };
 
-const KEY = "workforce-prep-v1";
-const empty: ProgressState = {
-  name: "",
-  resume: "",
-  contactEmail: "",
-  phone: "",
-  city: "",
-  state: "",
-  zipCode: "",
-  avatarDataUrl: "",
-  saved: [],
-  applications: [],
-  tracker: [],
+/**
+ * User-scoped storage (Tier 1.2): each signed-in user gets their own key;
+ * signed-out work lives under "anon" and is only claimed into an account
+ * when it was created in this same browser session (session marker), so a
+ * shared browser never hands user A's data to user B.
+ */
+const LEGACY_KEY = "workforce-prep-v1";
+const KEY_PREFIX = "badgester-progress-v1:";
+const ANON_CLAIM_MARKER = "badgester-anon-claimable";
+
+export function progressKeyFor(userId: string | null | undefined): string {
+  return KEY_PREFIX + (userId ? userId : "anon");
+}
+
+export const emptyProgress: ProgressState = {
+  name: "", resume: "", contactEmail: "", phone: "", city: "", state: "",
+  zipCode: "", avatarDataUrl: "", saved: [], applications: [], tracker: [],
   plan: "free",
 };
 
-function read(): ProgressState {
+function str(v: unknown, max = 20000): string {
+  return typeof v === "string" ? v.slice(0, max) : "";
+}
+function strArr(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 500) : [];
+}
+
+/** Validate untrusted localStorage JSON field by field; never trust shape. */
+export function sanitizeProgress(raw: unknown): ProgressState {
+  if (!raw || typeof raw !== "object") return { ...emptyProgress };
+  const r = raw as Record<string, unknown>;
+  const applications = Array.isArray(r["applications"])
+    ? (r["applications"] as unknown[]).filter(
+        (a): a is Application =>
+          Boolean(a) && typeof a === "object" &&
+          typeof (a as Application).id === "string" &&
+          typeof (a as Application).jobId === "string",
+      ).slice(0, 500)
+    : [];
+  const tracker = Array.isArray(r["tracker"])
+    ? (r["tracker"] as unknown[])
+        .filter(
+          (t): t is TrackerEntry =>
+            Boolean(t) && typeof t === "object" &&
+            typeof (t as TrackerEntry).id === "string" &&
+            typeof (t as TrackerEntry).title === "string",
+        )
+        .map((t) => ({
+          ...t,
+          stage: (TRACKER_STAGES as readonly string[]).includes(t.stage) ? t.stage : ("Saved" as TrackerStage),
+          company: typeof t.company === "string" ? t.company : "",
+          updatedAt: typeof t.updatedAt === "string" ? t.updatedAt : "",
+        }))
+        .slice(0, 1000)
+    : [];
+  return {
+    name: str(r["name"], 200),
+    resume: str(r["resume"], 60000),
+    contactEmail: str(r["contactEmail"], 254),
+    phone: str(r["phone"], 40),
+    city: str(r["city"], 100),
+    state: str(r["state"], 50),
+    zipCode: str(r["zipCode"], 10),
+    avatarDataUrl: str(r["avatarDataUrl"], 600000),
+    saved: strArr(r["saved"]),
+    applications,
+    tracker,
+    plan: r["plan"] === "pro" ? "pro" : "free",
+    ...(typeof r["freeScoreUsedAt"] === "string" ? { freeScoreUsedAt: r["freeScoreUsedAt"] } : {}),
+    ...(typeof r["updatedAt"] === "string" ? { updatedAt: r["updatedAt"] } : {}),
+    deletedApplicationIds: strArr(r["deletedApplicationIds"]),
+    deletedTrackerIds: strArr(r["deletedTrackerIds"]),
+    deletedSavedIds: strArr(r["deletedSavedIds"]),
+  };
+}
+
+function readKey(key: string): ProgressState | null {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? { ...empty, ...JSON.parse(raw) } : empty;
+    const raw = localStorage.getItem(key);
+    return raw ? sanitizeProgress(JSON.parse(raw)) : null;
   } catch {
-    return empty;
+    return null;
   }
 }
 
+function currentUserId(): string | null {
+  return getStoredSession()?.user.id ?? null;
+}
+
+export function readProgress(userId: string | null = currentUserId()): ProgressState {
+  const scoped = readKey(progressKeyFor(userId));
+  if (scoped) return scoped;
+  if (!userId) {
+    // One-time legacy migration into the anon bucket only.
+    const legacy = readKey(LEGACY_KEY);
+    if (legacy) {
+      try { localStorage.setItem(progressKeyFor(null), JSON.stringify(legacy)); } catch { /* quota */ }
+      return legacy;
+    }
+  }
+  return { ...emptyProgress };
+}
+
+function writeProgress(state: ProgressState, userId: string | null = currentUserId()): boolean {
+  try {
+    localStorage.setItem(progressKeyFor(userId), JSON.stringify(state));
+    if (!userId) {
+      try { sessionStorage.setItem(ANON_CLAIM_MARKER, "1"); } catch { /* ignore */ }
+    }
+    return true;
+  } catch {
+    window.dispatchEvent(new CustomEvent("wp-sync-error", {
+      detail: "Browser storage is full, so the latest change could not be saved on this device.",
+    }));
+    return false;
+  }
+}
+
+/**
+ * Merge local + cloud without resurrecting deletions or letting a stale
+ * cloud snapshot overwrite newer local work. Profile fields follow the
+ * newer updatedAt; collections union by id minus tombstones.
+ */
+export function mergeProgress(local: ProgressState, cloud: ProgressState): ProgressState {
+  const deletedApps = new Set([...(local.deletedApplicationIds ?? []), ...(cloud.deletedApplicationIds ?? [])]);
+  const deletedTracker = new Set([...(local.deletedTrackerIds ?? []), ...(cloud.deletedTrackerIds ?? [])]);
+  const deletedSaved = new Set([...(local.deletedSavedIds ?? []), ...(cloud.deletedSavedIds ?? [])]);
+  const apps = new Map<string, Application>();
+  for (const a of cloud.applications) if (!deletedApps.has(a.id)) apps.set(a.id, a);
+  for (const a of local.applications) if (!deletedApps.has(a.id)) apps.set(a.id, a);
+  const tracker = new Map<string, TrackerEntry>();
+  for (const t of cloud.tracker) if (!deletedTracker.has(t.id)) tracker.set(t.id, t);
+  for (const t of local.tracker) {
+    if (deletedTracker.has(t.id)) continue;
+    const existing = tracker.get(t.id);
+    if (!existing || Date.parse(t.updatedAt) >= Date.parse(existing.updatedAt)) tracker.set(t.id, t);
+  }
+  const localNewer = Date.parse(local.updatedAt ?? "") >= Date.parse(cloud.updatedAt ?? "");
+  const profileSource = localNewer ? local : cloud;
+  return {
+    ...profileSource,
+    saved: [...new Set([...cloud.saved, ...local.saved])].filter((id) => !deletedSaved.has(id)),
+    applications: [...apps.values()].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
+    tracker: [...tracker.values()],
+    plan: local.plan,
+    ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
+    ...((localNewer ? local.updatedAt : cloud.updatedAt) ? { updatedAt: (localNewer ? local.updatedAt : cloud.updatedAt) as string } : {}),
+    deletedApplicationIds: [...deletedApps],
+    deletedTrackerIds: [...deletedTracker],
+    deletedSavedIds: [...deletedSaved],
+  };
+}
+
+/* Sequenced, debounced cloud saves: latest state wins, never out of order. */
+let saveChain: Promise<void> = Promise.resolve();
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: ProgressState | null = null;
+
+export function queueCloudSave(state: ProgressState): void {
+  pendingSave = state;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const toSave = pendingSave;
+    pendingSave = null;
+    if (!toSave) return;
+    saveChain = saveChain
+      .then(() => saveCloudProgress(toSave))
+      .catch((error: unknown) => {
+        window.dispatchEvent(new CustomEvent("wp-sync-error", {
+          detail: error instanceof Error ? error.message : "Cloud sync failed.",
+        }));
+      });
+  }, 600);
+}
+
 export function useProgress() {
-  const [state, setState] = useState<ProgressState>(empty);
+  const [state, setState] = useState<ProgressState>(emptyProgress);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let active = true;
-    const local = read();
-    setState(local);
+    setState(readProgress());
     setReady(true);
 
     const syncFromCloud = async () => {
-      if (!getStoredSession()) return;
+      const session = getStoredSession();
+      if (!session) { setState(readProgress(null)); return; }
+      const userId = session.user.id;
       try {
-        const localProgress = read();
-        const cloud = await loadCloudProgress(localProgress);
+        let local = readProgress(userId);
+        // Claim same-session anon work into the account exactly once.
+        let claimable = false;
+        try { claimable = sessionStorage.getItem(ANON_CLAIM_MARKER) === "1"; } catch { /* ignore */ }
+        const anon = readKey(progressKeyFor(null));
+        if (claimable && anon && (anon.applications.length || anon.resume || anon.saved.length)) {
+          local = mergeProgress(anon, local);
+          writeProgress(local, userId);
+          try {
+            localStorage.removeItem(progressKeyFor(null));
+            sessionStorage.removeItem(ANON_CLAIM_MARKER);
+          } catch { /* ignore */ }
+        }
+        const cloud = await loadCloudProgress(local);
         if (!active) return;
         if (cloud) {
-          // Cloud reads can finish after a just-submitted application has been
-          // written locally but before its cloud save completes. Never replace
-          // that newer local application history with a stale cloud snapshot.
-          const latestLocal = read();
-          const mergedApplications = new Map(
-            latestLocal.applications.map((application) => [application.id, application]),
-          );
-          for (const application of cloud.progress.applications) {
-            if (!mergedApplications.has(application.id)) {
-              mergedApplications.set(application.id, application);
-            }
-          }
-          const applications = [...mergedApplications.values()].sort(
-            (a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt),
-          );
-          const saved = [...new Set([...cloud.progress.saved, ...latestLocal.saved])];
-          const progress = {
-            ...cloud.progress,
-            saved,
-            applications,
-            // Plan cache may have been refreshed from server entitlement
-            // while the cloud read was in flight; never revert it here.
-            plan: latestLocal.plan,
-            ...(latestLocal.freeScoreUsedAt
-              ? { freeScoreUsedAt: latestLocal.freeScoreUsedAt }
-              : {}),
-          };
-          const hasLocalOnlyData =
-            applications.length !== cloud.progress.applications.length ||
-            saved.length !== cloud.progress.saved.length;
-
-          localStorage.setItem(KEY, JSON.stringify(progress));
-          setState(progress);
+          const merged = mergeProgress(readProgress(userId), cloud.progress);
+          writeProgress(merged, userId);
+          setState(merged);
           window.dispatchEvent(new Event("wp-progress"));
-          if (cloud.needsRepair || hasLocalOnlyData) {
-            // Repair missing rows and upload locally saved applications/jobs
-            // that were absent from the cloud snapshot.
-            await saveCloudProgress(progress);
-          }
+          if (cloud.needsRepair) queueCloudSave(merged);
         } else {
-          // First sign-in: migrate this browser's existing practice data once.
-          await saveCloudProgress(localProgress);
+          queueCloudSave(local);
         }
       } catch (error) {
         if (active) {
@@ -164,39 +294,25 @@ export function useProgress() {
       }
     };
 
-    // Plan truth lives on the server (Stripe webhook -> subscriptions);
-    // localStorage plan/freeScoreUsedAt are only a cache of it. When the
-    // entitlement store is readable it overwrites the cache in both
-    // directions; when it is not configured yet the cache is left alone
-    // for UX, while server endpoints still enforce Pro.
     const syncEntitlement = async () => {
       const session = await getValidSession();
       if (!session) return;
       try {
         const { getMyEntitlement } = await import("@/lib/billing.functions");
-        const entitlement = await getMyEntitlement({
-          data: { accessToken: session.access_token },
-        });
+        const entitlement = await getMyEntitlement({ data: { accessToken: session.access_token } });
         if (!active || !entitlement.available) return;
-        const current = read();
-        const next: ProgressState = {
-          ...current,
-          plan: entitlement.plan,
-          ...(entitlement.freeScoreUsedAt
-            ? { freeScoreUsedAt: entitlement.freeScoreUsedAt }
-            : {}),
-        };
-        if (!entitlement.freeScoreUsedAt) delete next.freeScoreUsedAt;
-        localStorage.setItem(KEY, JSON.stringify(next));
+        const current = readProgress(session.user.id);
+        const next: ProgressState = { ...current, plan: entitlement.plan };
+        if (entitlement.freeScoreUsedAt) next.freeScoreUsedAt = entitlement.freeScoreUsedAt;
+        else delete next.freeScoreUsedAt;
+        writeProgress(next, session.user.id);
         setState(next);
         window.dispatchEvent(new Event("wp-progress"));
-      } catch {
-        // Entitlement refresh is best-effort; server checks remain authoritative.
-      }
+      } catch { /* best-effort; server checks authoritative */ }
     };
 
-    const onLocalProgress = () => setState(read());
-    const onAuthChange = () => { void syncFromCloud(); void syncEntitlement(); };
+    const onLocalProgress = () => setState(readProgress());
+    const onAuthChange = () => { setState(readProgress()); void syncFromCloud(); void syncEntitlement(); };
     window.addEventListener("wp-progress", onLocalProgress);
     window.addEventListener("wp-auth", onAuthChange);
     void syncFromCloud();
@@ -208,17 +324,12 @@ export function useProgress() {
     };
   }, []);
   const update = useCallback((fn: (s: ProgressState) => ProgressState) => {
-    const next = fn(read());
-    localStorage.setItem(KEY, JSON.stringify(next));
+    const userId = currentUserId();
+    const next = { ...fn(readProgress(userId)), updatedAt: new Date().toISOString() };
+    writeProgress(next, userId);
     setState(next);
     window.dispatchEvent(new Event("wp-progress"));
-    if (getStoredSession()) {
-      void saveCloudProgress(next).catch((error: unknown) => {
-        window.dispatchEvent(new CustomEvent("wp-sync-error", {
-          detail: error instanceof Error ? error.message : "Cloud sync failed.",
-        }));
-      });
-    }
+    if (userId) queueCloudSave(next);
   }, []);
   return { state, update, ready };
 }
@@ -251,7 +362,6 @@ export function achievements(s: ProgressState) {
   ];
 }
 
-/** Free tier gets one resume score; re-scores/voice/tracker are Pro. */
 export function canScore(s: ProgressState): boolean {
   return s.plan === "pro" || !s.freeScoreUsedAt;
 }

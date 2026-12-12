@@ -7,9 +7,12 @@ import {
   entitlementStoreConfigured,
   getEntitlement,
   getEntitlementByCustomer,
+  getStudentVerification,
   upsertEntitlement,
+  upsertStudentVerification,
   verifiedUser,
 } from "./entitlement.server";
+import { isStudentEmail, studentVerificationDue } from "./pricing";
 
 /**
  * Stripe subscription ($19.99/mo) + entitlement truth.
@@ -121,10 +124,29 @@ async function findCustomerByEmail(
 const accessTokenInput = z.string().max(4096).optional();
 
 export const createCheckoutSession = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ accessToken: accessTokenInput }).parse(d))
+  .validator((d: unknown) =>
+    z.object({
+      accessToken: accessTokenInput,
+      plan: z.enum(["pro", "student", "semester"]).optional(),
+    }).parse(d),
+  )
   .handler(async ({ data }) => {
-    if (!billingConfigured()) {
-      return { configured: false as const, url: null, message: NOT_LIVE_MESSAGE };
+    const planKind = data.plan ?? "pro";
+    const priceEnv =
+      planKind === "student"
+        ? "STRIPE_PRICE_ID_STUDENT"
+        : planKind === "semester"
+          ? "STRIPE_PRICE_ID_SEMESTER"
+          : "STRIPE_PRICE_ID";
+    if (!billingConfigured() || !process.env[priceEnv]) {
+      return {
+        configured: false as const,
+        url: null,
+        message:
+          planKind === "pro"
+            ? NOT_LIVE_MESSAGE
+            : "Student plans are not live yet. They open once student billing is connected.",
+      };
     }
     const user = await verifiedUser(data.accessToken);
     if (!user) {
@@ -133,6 +155,21 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
         url: null,
         message: "Sign in first so Pro can be attached to your account.",
       };
+    }
+    if (planKind !== "pro") {
+      const verification = await getStudentVerification(user.id);
+      const current =
+        verification.row &&
+        verification.row.status === "verified" &&
+        !studentVerificationDue(verification.row.verified_at);
+      if (!current) {
+        return {
+          configured: false as const,
+          url: null,
+          message:
+            "Verify your live student email first (Account → Student discount). Student status is re-checked quarterly.",
+        };
+      }
     }
     const r = checkRateLimit(`checkout:${user.id}`, 10, 60 * 60 * 1000);
     if (!r.allowed) throw rateLimitError(r.retryAfterSeconds);
@@ -145,7 +182,7 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
       return {
         configured: false as const,
         url: null,
-        message: "You already have Pro. Manage it from Account settings.",
+        message: "You already have a paid plan. Manage it from Account settings.",
       };
     }
     const baseUrl = requestBaseUrl();
@@ -177,7 +214,8 @@ export const createCheckoutSession = createServerFn({ method: "POST" })
     }
 
     const form = buildCheckoutForm({
-      priceId: process.env["STRIPE_PRICE_ID"] as string,
+      priceId: process.env[priceEnv] as string,
+      planKind,
       baseUrl,
       userId: user.id,
       customerId,
@@ -239,6 +277,7 @@ export const getMyEntitlement = createServerFn({ method: "POST" })
         cancelAtPeriodEnd: false,
         freeScoreUsedAt: null as string | null,
         hasBillingAccount: false,
+        planKind: null as string | null,
       };
     }
     const entitlement = await getEntitlement(user.id);
@@ -250,5 +289,60 @@ export const getMyEntitlement = createServerFn({ method: "POST" })
       cancelAtPeriodEnd: entitlement.row?.cancel_at_period_end ?? false,
       freeScoreUsedAt: entitlement.row?.free_score_used_at ?? null,
       hasBillingAccount: Boolean(entitlement.row?.stripe_customer_id),
+      planKind: entitlement.row?.plan_kind ?? null,
+    };
+  });
+
+/**
+ * Student verification (Tier 1.16): the signed-in account email itself must
+ * be a confirmed, live student email (.edu / academic domain). Quarterly
+ * re-verification: after 92 days the status reads as due and checkout for
+ * student plans requires verifying again — dropping out or graduating
+ * loses the discount at the next check.
+ */
+export const verifyStudentEmail = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ accessToken: accessTokenInput }).parse(d))
+  .handler(async ({ data }) => {
+    const user = await verifiedUser(data.accessToken);
+    if (!user) return { ok: false as const, message: "Sign in first, then verify your student email." };
+    const r = checkRateLimit(`student-verify:${user.id}`, 10, 60 * 60 * 1000);
+    if (!r.allowed) throw rateLimitError(r.retryAfterSeconds);
+    if (!user.email || !isStudentEmail(user.email)) {
+      return {
+        ok: false as const,
+        message:
+          "Your account email is not a student email. Sign in (or create your account) with your school email — a .edu or academic address — then verify here.",
+      };
+    }
+    if (!user.emailConfirmed) {
+      return {
+        ok: false as const,
+        message: "Confirm your school email first (check your inbox for the confirmation link), then verify again.",
+      };
+    }
+    const row = await upsertStudentVerification(user.id, user.email);
+    if (!row) {
+      return { ok: false as const, message: "Student verification is not available yet. Please try again later." };
+    }
+    return {
+      ok: true as const,
+      message: `Student status verified until ${row.next_due_at.slice(0, 10)}. We re-check quarterly.`,
+      nextDueAt: row.next_due_at,
+    };
+  });
+
+export const getStudentStatus = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ accessToken: accessTokenInput }).parse(d))
+  .handler(async ({ data }) => {
+    const user = await verifiedUser(data.accessToken);
+    if (!user) return { available: false, verified: false, due: false, nextDueAt: null as string | null, email: null as string | null };
+    const verification = await getStudentVerification(user.id);
+    const row = verification.row;
+    return {
+      available: verification.available,
+      verified: Boolean(row && row.status === "verified"),
+      due: Boolean(row && studentVerificationDue(row.verified_at)),
+      nextDueAt: row?.next_due_at ?? null,
+      email: row?.email ?? null,
     };
   });
