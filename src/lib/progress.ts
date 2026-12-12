@@ -17,6 +17,10 @@ import { celebrateXp } from "@/lib/celebrate";
 
 export type { EngagementState } from "@/lib/gamification";
 import { normalizeProfileLink } from "@/lib/profile-links";
+import { mergeTrackerEntries, sanitizeTracker, type TrackerEntry } from "@/lib/tracker";
+
+export { TRACKER_STAGES } from "@/lib/tracker";
+export type { TrackerEntry, TrackerStage } from "@/lib/tracker";
 
 export type PracticeMode = "training" | "simulation" | "market-reality";
 
@@ -48,21 +52,6 @@ export type Application = {
   interview?: InterviewResult;
   /** Snapshot so DB-only catalog jobs still resolve in interview/feedback. */
   jobSnapshot?: Job;
-};
-
-export const TRACKER_STAGES = [
-  "Saved","Applied","Screening","Interview","Offer","Accepted","Rejected","Withdrawn",
-] as const;
-export type TrackerStage = (typeof TRACKER_STAGES)[number];
-
-export type TrackerEntry = {
-  id: string;
-  title: string;
-  company: string;
-  url?: string;
-  stage: TrackerStage;
-  notes?: string;
-  updatedAt: string;
 };
 
 export type Plan = "free" | "pro";
@@ -144,22 +133,7 @@ export function sanitizeProgress(raw: unknown): ProgressState {
           typeof (a as Application).jobId === "string",
       ).slice(0, 500)
     : [];
-  const tracker = Array.isArray(r["tracker"])
-    ? (r["tracker"] as unknown[])
-        .filter(
-          (t): t is TrackerEntry =>
-            Boolean(t) && typeof t === "object" &&
-            typeof (t as TrackerEntry).id === "string" &&
-            typeof (t as TrackerEntry).title === "string",
-        )
-        .map((t) => ({
-          ...t,
-          stage: (TRACKER_STAGES as readonly string[]).includes(t.stage) ? t.stage : ("Saved" as TrackerStage),
-          company: typeof t.company === "string" ? t.company : "",
-          updatedAt: typeof t.updatedAt === "string" ? t.updatedAt : "",
-        }))
-        .slice(0, 1000)
-    : [];
+  const tracker = sanitizeTracker(r["tracker"]);
   return {
     name: str(r["name"], 200),
     resume: str(r["resume"], 60000),
@@ -241,20 +215,14 @@ export function mergeProgress(local: ProgressState, cloud: ProgressState): Progr
   const apps = new Map<string, Application>();
   for (const a of cloud.applications) if (!deletedApps.has(a.id)) apps.set(a.id, a);
   for (const a of local.applications) if (!deletedApps.has(a.id)) apps.set(a.id, a);
-  const tracker = new Map<string, TrackerEntry>();
-  for (const t of cloud.tracker) if (!deletedTracker.has(t.id)) tracker.set(t.id, t);
-  for (const t of local.tracker) {
-    if (deletedTracker.has(t.id)) continue;
-    const existing = tracker.get(t.id);
-    if (!existing || Date.parse(t.updatedAt) >= Date.parse(existing.updatedAt)) tracker.set(t.id, t);
-  }
+  const tracker = mergeTrackerEntries(local.tracker, cloud.tracker, deletedTracker);
   const localNewer = Date.parse(local.updatedAt ?? "") >= Date.parse(cloud.updatedAt ?? "");
   const profileSource = localNewer ? local : cloud;
   return {
     ...profileSource,
     saved: [...new Set([...cloud.saved, ...local.saved])].filter((id) => !deletedSaved.has(id)),
     applications: [...apps.values()].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
-    tracker: [...tracker.values()],
+    tracker,
     plan: local.plan,
     ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     ...((localNewer ? local.updatedAt : cloud.updatedAt) ? { updatedAt: (localNewer ? local.updatedAt : cloud.updatedAt) as string } : {}),

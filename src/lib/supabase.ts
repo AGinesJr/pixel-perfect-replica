@@ -1,5 +1,10 @@
 import type { ProgressState } from "@/lib/progress";
 import { sanitizeEngagement } from "@/lib/gamification";
+import {
+  splitTrackerRows,
+  trackerRowsToPush,
+  type TrackerEntryRow,
+} from "@/lib/tracker";
 
 const URL = (import.meta.env['VITE_SUPABASE_URL'] as string | undefined)?.replace(/\/$/, "");
 const KEY = (import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] ?? import.meta.env['VITE_SUPABASE_ANON_KEY']) as string | undefined;
@@ -231,11 +236,29 @@ export function reconcileCloudProgress(
   local: ProgressState,
   profiles: CloudProfileRow[],
   rows: CloudPracticeRow[],
+  // Tier 3 tracker rows; null/undefined = table not applied yet, fall
+  // back to the Tier 1 practice_data.tracker JSONB copy.
+  trackerRows?: Partial<TrackerEntryRow>[] | null,
 ): { progress: ProgressState; needsRepair: boolean } | null {
-  if (!profiles.length && !rows.length) return null;
+  if (!profiles.length && !rows.length && !trackerRows?.length) return null;
 
   const profile = profiles[0];
   const practice = rows[0];
+  const cloudTracker = trackerRows ? splitTrackerRows(trackerRows) : null;
+  const cloudTombstones = new Set([
+    ...(practice?.tombstones?.tracker ?? []),
+    ...(cloudTracker?.tombstoneIds ?? []),
+  ]);
+  // Local entries/tombstones the cloud table has not seen yet (first
+  // sync after the Tier 3 migration, or offline edits) need a push.
+  const trackerNeedsPush = cloudTracker
+    ? local.tracker.some((entry) => {
+        if (cloudTombstones.has(entry.id)) return false;
+        const cloudEntry = cloudTracker.entries.find((t) => t.id === entry.id);
+        return !cloudEntry || Date.parse(entry.updatedAt) > Date.parse(cloudEntry.updatedAt);
+      }) ||
+      (local.deletedTrackerIds ?? []).some((id) => !cloudTracker.tombstoneIds.includes(id))
+    : false;
   return {
     progress: {
       name: profile ? profile.display_name : local.name,
@@ -255,11 +278,11 @@ export function reconcileCloudProgress(
       shareProfileLinks: profile?.share_profile_links ?? local.shareProfileLinks,
       saved: practice ? practice.saved_jobs : local.saved,
       applications: practice ? practice.applications : local.applications,
-      tracker: practice?.tracker ?? local.tracker ?? [],
+      tracker: cloudTracker ? cloudTracker.entries : (practice?.tracker ?? local.tracker ?? []),
       plan: local.plan ?? "free",
       ...(practice?.updated_at ? { updatedAt: practice.updated_at } : local.updatedAt ? { updatedAt: local.updatedAt } : {}),
       deletedApplicationIds: practice?.tombstones?.applications ?? local.deletedApplicationIds ?? [],
-      deletedTrackerIds: practice?.tombstones?.tracker ?? local.deletedTrackerIds ?? [],
+      deletedTrackerIds: cloudTracker ? [...cloudTombstones] : (practice?.tombstones?.tracker ?? local.deletedTrackerIds ?? []),
       deletedSavedIds: practice?.tombstones?.saved ?? local.deletedSavedIds ?? [],
       // Tier 2 engagement (XP/streak/quests/shortlist); absent pre-migration.
       ...(practice?.engagement !== undefined && practice?.engagement !== null
@@ -269,18 +292,43 @@ export function reconcileCloudProgress(
           : {}),
       ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     },
-    needsRepair: !profile || !practice,
+    needsRepair: !profile || !practice || trackerNeedsPush,
   };
 }
 
+export class SupabaseRestError extends Error {
+  code?: string;
+  status: number;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    if (code) this.code = code;
+  }
+}
+
+/** Table/column not in the schema cache yet: migration not applied. */
+export function isMissingSchemaError(error: unknown): boolean {
+  if (!(error instanceof SupabaseRestError)) return false;
+  return (
+    error.status === 404 ||
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    error.code === "PGRST204" ||
+    /could not find the (table|column)|does not exist/i.test(error.message)
+  );
+}
+
 async function restRequest<T>(
-  table: "profiles" | "practice_data",
+  table: "profiles" | "practice_data" | "tracker_entries",
   session: AuthSession,
   method: "GET" | "POST",
-  body?: Record<string, unknown>,
+  body?: Record<string, unknown> | Record<string, unknown>[],
+  opts?: { conflict?: string },
 ): Promise<T> {
   const { url, key } = config();
-  const query = method === "GET" ? `?user_id=eq.${encodeURIComponent(session.user.id)}&select=*` : "?on_conflict=user_id";
+  const query = method === "GET"
+    ? `?user_id=eq.${encodeURIComponent(session.user.id)}&select=*`
+    : `?on_conflict=${opts?.conflict ?? "user_id"}`;
   const response = await fetch(`${url}/rest/v1/${table}${query}`, {
     method,
     headers: {
@@ -292,11 +340,66 @@ async function restRequest<T>(
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as { message?: string; details?: string };
-    throw new Error(data.message || data.details || `Supabase could not access ${table}.`);
+    const data = (await response.json().catch(() => ({}))) as { message?: string; details?: string; code?: string };
+    throw new SupabaseRestError(
+      data.message || data.details || `Supabase could not access ${table}.`,
+      response.status,
+      data.code,
+    );
   }
   if (response.status === 204) return [] as T;
   return (await response.json().catch(() => [])) as T;
+}
+
+function surfaceSyncError(message: string) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("wp-sync-error", { detail: message }));
+  }
+}
+
+/**
+ * Tier 3 tracker rows, or null when the migration has not been applied
+ * yet (sync then rides the Tier 1 practice_data JSONB copy, silently).
+ * Real failures surface as a sync error and also fall back, so a tracker
+ * outage never blocks the rest of cloud progress from loading.
+ */
+async function loadTrackerRows(session: AuthSession): Promise<Partial<TrackerEntryRow>[] | null> {
+  try {
+    return await restRequest<Partial<TrackerEntryRow>[]>("tracker_entries", session, "GET");
+  } catch (error) {
+    if (!isMissingSchemaError(error)) {
+      surfaceSyncError("Tracker cloud sync hit a problem loading. Showing the tracker saved on this device.");
+    }
+    return null;
+  }
+}
+
+async function saveTrackerRows(session: AuthSession, progress: ProgressState): Promise<void> {
+  let cloudRows: Partial<TrackerEntryRow>[];
+  try {
+    cloudRows = await restRequest<Partial<TrackerEntryRow>[]>("tracker_entries", session, "GET");
+  } catch (error) {
+    if (isMissingSchemaError(error)) return; // pre-migration: JSONB copy carries it
+    throw new Error("Tracker cloud sync failed. Your tracker is saved on this device and will retry on the next change.");
+  }
+  const rows = trackerRowsToPush(
+    session.user.id,
+    progress.tracker,
+    progress.deletedTrackerIds ?? [],
+    cloudRows,
+    progress.updatedAt,
+    new Date(),
+  );
+  for (let i = 0; i < rows.length; i += 200) {
+    try {
+      await restRequest("tracker_entries", session, "POST", rows.slice(i, i + 200) as unknown as Record<string, unknown>[], {
+        conflict: "user_id,entry_id",
+      });
+    } catch (error) {
+      if (isMissingSchemaError(error)) return;
+      throw new Error("Tracker cloud sync failed. Your tracker is saved on this device and will retry on the next change.");
+    }
+  }
 }
 
 export async function loadCloudProgress(
@@ -304,11 +407,12 @@ export async function loadCloudProgress(
 ): Promise<{ progress: ProgressState; needsRepair: boolean } | null> {
   const session = await getValidSession();
   if (!session) return null;
-  const [profiles, rows] = await Promise.all([
+  const [profiles, rows, trackerRows] = await Promise.all([
     restRequest<CloudProfileRow[]>("profiles", session, "GET"),
     restRequest<CloudPracticeRow[]>("practice_data", session, "GET"),
+    loadTrackerRows(session),
   ]);
-  return reconcileCloudProgress(localFallback, profiles, rows);
+  return reconcileCloudProgress(localFallback, profiles, rows, trackerRows);
 }
 
 export async function saveCloudProgress(progress: ProgressState): Promise<void> {
@@ -324,6 +428,7 @@ export async function saveCloudProgress(progress: ProgressState): Promise<void> 
     }));
   }
   await Promise.all([
+    saveTrackerRows(session, progress),
     (async () => {
       const base = {
         user_id: session.user.id,

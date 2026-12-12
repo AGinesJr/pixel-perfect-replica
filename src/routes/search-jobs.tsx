@@ -10,6 +10,7 @@ import { SwipeShortlist } from "@/components/SwipeShortlist";
 import { GuidedApplyPanel } from "@/components/GuidedApplyPanel";
 import { applyTarget } from "@/lib/guided-apply";
 import { useProgress } from "@/lib/progress";
+import { MatchBadge } from "@/components/MatchBadge";
 
 export const Route = createFileRoute("/search-jobs")({
   head: () => ({
@@ -314,6 +315,10 @@ function SearchJobs() {
                 {salary && <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{salary}</span>}
               </div>
               {job.excerpt && <p className="mt-4 line-clamp-4 text-sm leading-6 text-muted-foreground">{job.excerpt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}</p>}
+              <MatchBadge
+                resume={progress.resume}
+                job={{ title: job.title, description: job.description, excerpt: job.excerpt, categories: job.categories }}
+              />
               {(posted || job.categories?.length) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   {posted && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" aria-hidden="true" /> Posted {posted}</span>}
