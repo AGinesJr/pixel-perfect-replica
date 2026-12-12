@@ -55,6 +55,12 @@ export default {
         const { handleStripeWebhook } = await import("./lib/stripe-webhook.server");
         return withSecurityHeaders(await handleStripeWebhook(request), request.url);
       }
+      // Browser-extension endpoints use bearer-token auth (no cookies),
+      // so they bypass the server-fn CSRF filter like the webhook does.
+      if (pathname.startsWith("/api/extension/")) {
+        const { handleExtensionApi } = await import("./lib/extension-api.server");
+        return withSecurityHeaders(await handleExtensionApi(request), request.url);
+      }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return withSecurityHeaders(

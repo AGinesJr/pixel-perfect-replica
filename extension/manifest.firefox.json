@@ -1,0 +1,30 @@
+{
+  "action": {
+    "default_icon": {
+      "128": "icons/icon-128.png",
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Save this job to Badgester"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "data_collection_permissions": { "required": ["websiteContent", "authenticationInfo"] },
+      "id": "save-jobs@badgester.example",
+      "strict_min_version": "128.0"
+    }
+  },
+  "description": "Save the job posting you are viewing to your Badgester tracker with one click. You review every field before anything is saved.",
+  "icons": {
+    "128": "icons/icon-128.png",
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png"
+  },
+  "manifest_version": 3,
+  "name": "Badgester — Save Jobs to Tracker",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "version": "1.0.0"
+}
