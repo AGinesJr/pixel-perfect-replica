@@ -146,3 +146,10 @@ promoting student pricing.
   pruning the rest is a medium-risk Lovable-regen change, deferred
   deliberately — most remaining "unused" deps are only referenced by
   unused `src/components/ui/*` files.
+
+## CI workflow wall (Dec 12)
+Push token lacks GitHub `workflow` scope, so workflow files could not be pushed.
+Copies ready to install: `docs/ci-workflows/security.yml` (gitleaks + bun audit)
+and `docs/ci-workflows/ci-typecheck.patch`. Install via GitHub web UI
+(.github/workflows/security.yml) or a token with workflow scope. Dependabot
+config (.github/dependabot.yml) DID ship.

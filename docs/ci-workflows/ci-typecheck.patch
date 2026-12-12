@@ -1,0 +1,12 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 72776b5..30af567 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -25,5 +25,7 @@ jobs:
+         run: bun run test
+       - name: Lint
+         run: bun run lint
++      - name: Typecheck
++        run: bun run typecheck
+       - name: Build
+         run: bun run build
