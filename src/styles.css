@@ -239,3 +239,43 @@ lovable-badge,
 iframe[src*="lovable.dev"][title*="badge" i] {
   display: none !important;
 }
+
+/* Confetti-lite (Tier 2 reward moments). Pure CSS, no dependencies.
+   The reduced-motion block above collapses this to ~0ms. */
+.wp-confetti-piece {
+  position: absolute;
+  top: -4vh;
+  width: 9px;
+  height: 14px;
+  opacity: 0;
+  animation-name: wp-confetti-fall;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+  animation-fill-mode: forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes wp-confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 108vh, 0) rotate(var(--wp-confetti-rotate, 360deg));
+  }
+}
+
+/* Print / save-as-PDF (share page): content only, no app chrome. */
+@media print {
+  header,
+  footer,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  main {
+    padding-bottom: 0 !important;
+  }
+}

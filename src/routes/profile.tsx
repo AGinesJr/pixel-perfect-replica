@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { FileText, UploadCloud } from "lucide-react";
 import { extractResumeText } from "@/lib/resume-file-parser";
-import { useProgress } from "@/lib/progress";
+import { awardXpNow, useProgress } from "@/lib/progress";
+import { dayKey } from "@/lib/gamification";
 import { scoreResume, type ResumeScoreResult } from "@/lib/resume-ats-scoring";
 import { jobs } from "@/lib/data";
 import { rankJobsForResume } from "@/lib/resume-job-matching";
@@ -101,6 +102,7 @@ function Profile() {
     }
     setMatchError("");
     setAnalyzedResume(resume.trim());
+    awardXpNow("match_run", { dedupeKey: `match:${dayKey(new Date())}`, label: "Resume matched to roles" });
   }
 
   const matchResults = useMemo(
@@ -201,7 +203,7 @@ function Profile() {
           <span className="mt-1 block text-sm text-muted-foreground">Paste the job requirements to see which relevant terms appear in your resume. Use only skills and qualifications that genuinely apply to you.</span>
           <textarea value={jobDescription} maxLength={12000} onChange={(event) => { setJobDescription(event.target.value); setScoreResult(null); }} rows={5} className="mt-2 w-full rounded-md border bg-background p-3 text-sm" placeholder="Paste the target job description here…" />
         </label>
-        <button type="button" onClick={() => setScoreResult(scoreResume(resume, { name: state.name, email: state.contactEmail, phone: state.phone, city: state.city, state: state.state }, jobDescription))} disabled={!ready || resume.trim().length < 40} className="mt-4 h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground disabled:opacity-50">
+        <button type="button" onClick={() => { const result = scoreResume(resume, { name: state.name, email: state.contactEmail, phone: state.phone, city: state.city, state: state.state }, jobDescription); setScoreResult(result); awardXpNow("resume_analyzed", { dedupeKey: `analyze:${dayKey(new Date())}`, label: `Resume analyzed — ${result.score}/100` }); }} disabled={!ready || resume.trim().length < 40} className="mt-4 h-11 rounded-md bg-primary px-5 font-semibold text-primary-foreground disabled:opacity-50">
           Analyze my resume
         </button>
         {resume.trim().length < 40 && <p className="mt-2 text-sm text-muted-foreground">Add at least 40 characters to your resume to calculate a score.</p>}

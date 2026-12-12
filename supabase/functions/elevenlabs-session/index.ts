@@ -155,6 +155,15 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // Session-start rate limit BEFORE reserving minutes: checking after
+    // the reserve burned 15 cap-minutes on every 429.
+    if (rateLimited(data.user.id)) {
+      return jsonResponse(
+        { error: "Voice session limit reached for now. Try again later." },
+        429,
+      );
+    }
+
     // Monthly voice-minute caps (Tier 1.16): Pro 180, Student/Semester 90.
     // Reserve a 15-minute session up front; fail closed when the usage
     // store is unavailable so credits cannot burn unbounded.
@@ -195,13 +204,6 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Voice interviews are not available right now." }, 503);
     }
 
-    if (rateLimited(data.user.id)) {
-      return jsonResponse(
-        { error: "Voice session limit reached for now. Try again later." },
-        429,
-      );
-    }
-
     // Request a short-lived WebRTC token. Never send the API key to the browser.
     const tokenUrl = new URL(
       "https://api.elevenlabs.io/v1/convai/conversation/token",
@@ -214,7 +216,23 @@ Deno.serve(async (req: Request) => {
       headers: { "xi-api-key": elevenLabsKey },
     });
 
+    const refundReservation = async () => {
+      // Best-effort, guarded on the exact reserved total so a concurrent
+      // session's reservation is never clobbered.
+      await admin
+        .from("voice_usage")
+        .update({
+          minutes_reserved: used,
+          sessions: usageRows?.[0]?.sessions ?? 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", data.user.id)
+        .eq("month", month)
+        .eq("minutes_reserved", used + 15);
+    };
+
     if (!elevenLabsResponse.ok) {
+      await refundReservation();
       const upstreamDetails = await elevenLabsResponse.text().catch(() => "");
       console.error(
         "ElevenLabs token request failed:",
@@ -234,6 +252,7 @@ Deno.serve(async (req: Request) => {
 
     const result = await elevenLabsResponse.json();
     if (typeof result.token !== "string" || !result.token) {
+      await refundReservation();
       console.error("ElevenLabs returned no session token.");
       return jsonResponse({ error: "No voice session token was returned." }, 502);
     }

@@ -13,7 +13,10 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { SiteHeader } from "../components/SiteHeader";
+import { MobileBottomNav, SiteHeader } from "../components/SiteHeader";
+import { CelebrationLayer } from "../components/CelebrationLayer";
+import { InstallPrompt } from "../components/InstallPrompt";
+import { Toaster } from "../components/ui/sonner";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 import { getStoredSession, getValidSession, safeReturnTo, type AuthSession } from "../lib/supabase";
@@ -119,7 +122,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/icons/workforce-192.png" },
+      { rel: "apple-touch-icon", href: "/icons/badgester-apple-180.png" },
     ],
   }),
   shellComponent: RootShell,
@@ -238,6 +241,11 @@ function RootComponent() {
           <button type="button" onClick={() => setSyncNotice("")} className="font-semibold underline">Dismiss</button>
         </div>
       )}
+      {hasAccess && (
+        <div className="px-4">
+          <InstallPrompt />
+        </div>
+      )}
       <main className="min-h-[70vh]">
         {canViewWithoutSession ? (
           <Outlet />
@@ -281,6 +289,9 @@ function RootComponent() {
           </div>
         </footer>
       )}
+      {hasAccess && <MobileBottomNav />}
+      <CelebrationLayer />
+      <Toaster position="top-center" richColors closeButton />
     </QueryClientProvider>
   );
 }

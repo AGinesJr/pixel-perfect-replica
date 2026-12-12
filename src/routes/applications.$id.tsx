@@ -1,6 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { jobs } from "@/lib/data";
-import { useProgress } from "@/lib/progress";
+import { applyAward, engagementOf, scoreHistoryFor, useProgress } from "@/lib/progress";
+import { scoreDelta } from "@/lib/gamification";
+import { ScoreCelebration } from "@/components/CelebrationLayer";
+import { Check, TrendingDown, TrendingUp } from "lucide-react";
 
 export const Route = createFileRoute("/applications/$id")({
   head: () => ({
@@ -28,7 +31,7 @@ export function ScoreBar({ score }: { score: number }) {
 
 function AppResult() {
   const { id } = Route.useParams();
-  const { state, ready } = useProgress();
+  const { state, update, ready } = useProgress();
   if (!ready) return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
   const app = state.applications.find((a) => a.id === id);
   const job = app && (app.jobSnapshot ?? jobs.find((j) => j.id === app.jobId));
@@ -36,8 +39,15 @@ function AppResult() {
   const ev = app.evaluation;
   const l = label[ev.decision];
   const threshold = Math.max(40, Math.min(95, 55 + job.difficulty * 5 + (app.mode === "training" ? -10 : app.mode === "market-reality" ? 10 : 0)));
+  const history = scoreHistoryFor(state, app.jobId);
+  const attemptIndex = history.findIndex((h) => h.submittedAt === app.submittedAt && h.score === ev.score);
+  const delta = scoreDelta(history.slice(0, attemptIndex >= 0 ? attemptIndex + 1 : history.length).map((h) => h.score));
+  const fresh = Date.now() - Date.parse(app.submittedAt) < 3 * 60 * 1000;
+  const eng = engagementOf(state);
+  const gapKey = (gap: string) => `${app.id}:${gap}`;
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
+      {fresh && (ev.decision === "interview" || (delta !== null && delta > 0)) && <ScoreCelebration />}
       <p className="text-sm text-muted-foreground">Application · {new Date(app.submittedAt).toLocaleDateString()}</p>
       <h1 className="mt-1 text-3xl font-bold">{job.title}</h1>
       <p className="text-muted-foreground">{job.employer}</p>
@@ -49,6 +59,15 @@ function AppResult() {
         </div>
         <p className="mt-2 text-foreground">{ev.summary}</p>
         <p className="mt-2 text-xs text-muted-foreground">Simulated interview threshold for this mode: {threshold}</p>
+        {delta !== null && (
+          <p className={`mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${delta > 0 ? "bg-success/15 text-success" : delta < 0 ? "bg-warning/15 text-foreground" : "bg-muted text-muted-foreground"}`}>
+            {delta > 0 ? <TrendingUp className="h-4 w-4" aria-hidden="true" /> : delta < 0 ? <TrendingDown className="h-4 w-4" aria-hidden="true" /> : null}
+            {delta > 0 ? `+${delta} since your last attempt — the fixes are working.` : delta < 0 ? `${delta} since your last attempt — check the gap checklist below.` : "Same score as your last attempt — one gap fix can move it."}
+          </p>
+        )}
+        {delta === null && history.length <= 1 && (
+          <p className="mt-3 text-sm text-muted-foreground">First attempt at this role — fix one gap below, reapply, and watch the jump.</p>
+        )}
       </div>
       {ev.decision === "interview" && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-5">
@@ -98,7 +117,48 @@ function AppResult() {
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-2">
         <div className="rounded-lg border bg-card p-5"><h3 className="font-semibold">Strengths</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{ev.strengths.map((s) => <li key={s}>{s}</li>)}</ul></div>
-        <div className="rounded-lg border bg-card p-5"><h3 className="font-semibold">Gaps to close</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{ev.gaps.map((s) => <li key={s}>{s}</li>)}</ul></div>
+        <div className="rounded-lg border bg-card p-5">
+          <h3 className="font-semibold">Gap checklist</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Check each gap off as you fix it in your resume (+5 XP each), then reapply to see the delta.</p>
+          <ul className="mt-3 space-y-2">
+            {ev.gaps.map((gap) => {
+              const checked = eng.gapChecks.includes(gapKey(gap));
+              return (
+                <li key={gap} className="flex items-start gap-2.5 rounded-lg border border-border/70 p-3">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-label={`Mark fixed: ${gap}`}
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--success)]"
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      update((prev) => {
+                        const prevEng = engagementOf(prev);
+                        const next = {
+                          ...prev,
+                          engagement: {
+                            ...prevEng,
+                            gapChecks: on
+                              ? [...new Set([...prevEng.gapChecks, gapKey(gap)])]
+                              : prevEng.gapChecks.filter((k) => k !== gapKey(gap)),
+                          },
+                        };
+                        return on
+                          ? applyAward(next, "gap_fixed", { dedupeKey: `gap:${gapKey(gap)}`, label: "Gap fixed" })
+                          : next;
+                      });
+                    }}
+                  />
+                  <span className={`min-w-0 flex-1 text-sm ${checked ? "text-muted-foreground line-through" : ""}`}>
+                    {gap}
+                    {checked && <Check className="ml-1.5 inline h-4 w-4 text-success" aria-hidden="true" />}
+                  </span>
+                  <Link to="/profile" className="shrink-0 text-xs font-semibold text-primary hover:underline">Fix in Resume Studio</Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </div>
   );

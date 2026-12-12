@@ -80,11 +80,28 @@ describe("resolveAppBaseUrl", () => {
       "https://career-compass-ai-5798.lovable.app",
     );
     expect(
-      resolveAppBaseUrl({ forwardedHost: "app.example.com", forwardedProto: "https" }),
+      resolveAppBaseUrl({
+        forwardedHost: "career-compass-ai-5798.lovable.app",
+        forwardedProto: "https",
+      }),
+    ).toBe("https://career-compass-ai-5798.lovable.app");
+    expect(
+      resolveAppBaseUrl({ requestUrl: "https://career-compass-ai-5798.lovable.app/dashboard?x=1" }),
+    ).toBe("https://career-compass-ai-5798.lovable.app");
+  });
+
+  it("never trusts attacker-controllable headers for untrusted hosts", () => {
+    // Origin / forwarded-host spoofing must not steer Stripe redirects.
+    expect(resolveAppBaseUrl({ origin: "https://evil.example" })).toBe("");
+    expect(
+      resolveAppBaseUrl({ forwardedHost: "evil.example", forwardedProto: "https" }),
+    ).toBe("");
+    expect(resolveAppBaseUrl({ requestUrl: "https://evil.example/dashboard" })).toBe("");
+    expect(resolveAppBaseUrl({ origin: "https://lovable.app.evil.example" })).toBe("");
+    // …but an operator-configured custom domain still wins outright.
+    expect(
+      resolveAppBaseUrl({ configured: "https://app.example.com", origin: "https://evil.example" }),
     ).toBe("https://app.example.com");
-    expect(resolveAppBaseUrl({ requestUrl: "https://app.example.com/dashboard?x=1" })).toBe(
-      "https://app.example.com",
-    );
   });
 
   it("rejects non-https (except localhost) and junk", () => {

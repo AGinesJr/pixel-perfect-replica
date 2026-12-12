@@ -1,15 +1,23 @@
 {
   "id": "/",
-  "name": "Workforce Prep",
-  "short_name": "Workforce Prep",
-  "start_url": "/",
+  "name": "Badgester — Workforce Prep",
+  "short_name": "Badgester",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#F8FAFC",
-  "background_color": "#F8FAFC",
-  "description": "Career practice and interview preparation. Cloud tools require an internet connection.",
+  "orientation": "portrait",
+  "theme_color": "#0B1220",
+  "background_color": "#0B1220",
+  "description": "Career practice, live-job shortlists, streaks, and interview prep. Cloud tools require an internet connection.",
+  "categories": ["education", "productivity", "business"],
   "icons": [
     { "src": "/icons/workforce-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/workforce-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+    { "src": "/icons/workforce-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/badgester-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Dashboard", "url": "/dashboard", "icons": [{ "src": "/icons/workforce-192.png", "sizes": "192x192" }] },
+    { "name": "Live Jobs", "url": "/search-jobs", "icons": [{ "src": "/icons/workforce-192.png", "sizes": "192x192" }] },
+    { "name": "Practice Jobs", "url": "/jobs", "icons": [{ "src": "/icons/workforce-192.png", "sizes": "192x192" }] }
   ]
 }

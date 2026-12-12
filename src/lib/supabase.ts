@@ -1,4 +1,5 @@
 import type { ProgressState } from "@/lib/progress";
+import { sanitizeEngagement } from "@/lib/gamification";
 
 const URL = (import.meta.env['VITE_SUPABASE_URL'] as string | undefined)?.replace(/\/$/, "");
 const KEY = (import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] ?? import.meta.env['VITE_SUPABASE_ANON_KEY']) as string | undefined;
@@ -32,6 +33,12 @@ type CloudProfileRow = {
   state: string;
   zip_code: string;
   avatar_data_url: string;
+  // Tier 2 profile links; absent until the Tier 2 migration is applied.
+  linkedin_url?: string | null;
+  indeed_url?: string | null;
+  handshake_url?: string | null;
+  portfolio_url?: string | null;
+  share_profile_links?: boolean | null;
 };
 type CloudPracticeRow = {
   saved_jobs: string[];
@@ -39,9 +46,15 @@ type CloudPracticeRow = {
   tracker?: ProgressState["tracker"] | null;
   tombstones?: { applications?: string[]; tracker?: string[]; saved?: string[] } | null;
   updated_at?: string | null;
+  engagement?: unknown;
 };
 
 export const isSupabaseConfigured = Boolean(URL && KEY && URL.startsWith("https://"));
+
+/** Publishable-key config for feature modules (badge API). Null when unset. */
+export function getSupabaseConfig(): { url: string; key: string } | null {
+  return URL && KEY && URL.startsWith("https://") ? { url: URL, key: KEY } : null;
+}
 
 function config() {
   if (!URL || !KEY || !URL.startsWith("https://")) {
@@ -233,6 +246,13 @@ export function reconcileCloudProgress(
       state: profile ? profile.state : local.state,
       zipCode: profile ? profile.zip_code : local.zipCode,
       avatarDataUrl: profile ? profile.avatar_data_url : local.avatarDataUrl,
+      // Pre-Tier-2-migration rows have no link columns: keep local values
+      // instead of wiping them on sync.
+      linkedinUrl: profile?.linkedin_url ?? local.linkedinUrl,
+      indeedUrl: profile?.indeed_url ?? local.indeedUrl,
+      handshakeUrl: profile?.handshake_url ?? local.handshakeUrl,
+      portfolioUrl: profile?.portfolio_url ?? local.portfolioUrl,
+      shareProfileLinks: profile?.share_profile_links ?? local.shareProfileLinks,
       saved: practice ? practice.saved_jobs : local.saved,
       applications: practice ? practice.applications : local.applications,
       tracker: practice?.tracker ?? local.tracker ?? [],
@@ -241,6 +261,12 @@ export function reconcileCloudProgress(
       deletedApplicationIds: practice?.tombstones?.applications ?? local.deletedApplicationIds ?? [],
       deletedTrackerIds: practice?.tombstones?.tracker ?? local.deletedTrackerIds ?? [],
       deletedSavedIds: practice?.tombstones?.saved ?? local.deletedSavedIds ?? [],
+      // Tier 2 engagement (XP/streak/quests/shortlist); absent pre-migration.
+      ...(practice?.engagement !== undefined && practice?.engagement !== null
+        ? { engagement: sanitizeEngagement(practice.engagement) }
+        : local.engagement
+          ? { engagement: local.engagement }
+          : {}),
       ...(local.freeScoreUsedAt ? { freeScoreUsedAt: local.freeScoreUsedAt } : {}),
     },
     needsRepair: !profile || !practice,
@@ -298,38 +324,63 @@ export async function saveCloudProgress(progress: ProgressState): Promise<void> 
     }));
   }
   await Promise.all([
-    restRequest("profiles", session, "POST", {
-      user_id: session.user.id,
-      display_name: progress.name.slice(0, 160),
-      resume_text: progress.resume.slice(0, 15000),
-      contact_email: progress.contactEmail.slice(0, 254),
-      phone: progress.phone.slice(0, 40),
-      city: progress.city.slice(0, 100),
-      state: progress.state.slice(0, 50),
-      zip_code: progress.zipCode.slice(0, 10),
-      avatar_data_url: progress.avatarDataUrl.slice(0, 400000),
-    }),
+    (async () => {
+      const base = {
+        user_id: session.user.id,
+        display_name: progress.name.slice(0, 160),
+        resume_text: progress.resume.slice(0, 15000),
+        contact_email: progress.contactEmail.slice(0, 254),
+        phone: progress.phone.slice(0, 40),
+        city: progress.city.slice(0, 100),
+        state: progress.state.slice(0, 50),
+        zip_code: progress.zipCode.slice(0, 10),
+        avatar_data_url: progress.avatarDataUrl.slice(0, 400000),
+      };
+      try {
+        await restRequest("profiles", session, "POST", {
+          ...base,
+          linkedin_url: progress.linkedinUrl.slice(0, 500),
+          indeed_url: progress.indeedUrl.slice(0, 500),
+          handshake_url: progress.handshakeUrl.slice(0, 500),
+          portfolio_url: progress.portfolioUrl.slice(0, 500),
+          share_profile_links: progress.shareProfileLinks,
+        });
+      } catch {
+        // Tier 2 migration not applied yet: save the legacy shape rather
+        // than failing the whole sync (links stay in this browser).
+        await restRequest("profiles", session, "POST", base);
+      }
+    })(),
     (async () => {
       const base = {
         user_id: session.user.id,
         saved_jobs: progress.saved,
         applications: progress.applications,
       };
+      const tier1 = {
+        ...base,
+        tracker: progress.tracker,
+        tombstones: {
+          applications: progress.deletedApplicationIds ?? [],
+          tracker: progress.deletedTrackerIds ?? [],
+          saved: progress.deletedSavedIds ?? [],
+        },
+        updated_at: progress.updatedAt ?? new Date().toISOString(),
+      };
       try {
         await restRequest("practice_data", session, "POST", {
-          ...base,
-          tracker: progress.tracker,
-          tombstones: {
-            applications: progress.deletedApplicationIds ?? [],
-            tracker: progress.deletedTrackerIds ?? [],
-            saved: progress.deletedSavedIds ?? [],
-          },
-          updated_at: progress.updatedAt ?? new Date().toISOString(),
+          ...tier1,
+          engagement: progress.engagement ?? {},
         });
       } catch {
-        // Tier 1 migration not applied yet: save the legacy shape rather
-        // than failing the whole sync.
-        await restRequest("practice_data", session, "POST", base);
+        try {
+          // Tier 2 migration not applied yet: keep Tier 1 sync working.
+          await restRequest("practice_data", session, "POST", tier1);
+        } catch {
+          // Tier 1 migration not applied yet either: legacy shape rather
+          // than failing the whole sync.
+          await restRequest("practice_data", session, "POST", base);
+        }
       }
     })(),
   ]);

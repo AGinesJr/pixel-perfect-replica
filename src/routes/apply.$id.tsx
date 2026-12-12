@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-ro
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getPracticeJobById } from "@/lib/practice-jobs";
-import { useProgress, canScore, scoreHistoryFor, type PracticeMode } from "@/lib/progress";
+import { applyAward, useProgress, canScore, scoreHistoryFor, type PracticeMode } from "@/lib/progress";
 import { UpgradeCta } from "@/components/UpgradeCta";
 import { evaluateApplication } from "@/lib/ai.functions";
 import { jobPayload } from "@/lib/job-payload";
@@ -55,7 +55,7 @@ function Apply() {
     try {
       const evaluation = await evaluate({ data: { job: jobPayload(job), resume, coverLetter: cover, mode, accessToken: (await getValidSession())?.access_token } });
       const id = crypto.randomUUID();
-      update((s) => ({
+      update((s) => applyAward({
         ...s,
         resume: s.resume || resume,
         ...(s.plan !== "pro" && !s.freeScoreUsedAt ? { freeScoreUsedAt: new Date().toISOString() } : {}),
@@ -64,7 +64,7 @@ function Apply() {
           { id, jobId: job.id, jobSnapshot: job, submittedAt: new Date().toISOString(), mode, resume, coverLetter: cover, evaluation },
           ...s.applications,
         ],
-      }));
+      }, "score_application", { dedupeKey: `score:${id}`, label: `Scored ${evaluation.score}/100` }));
       nav({ to: "/applications/$id", params: { id } });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Something went wrong.");

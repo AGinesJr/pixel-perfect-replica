@@ -5,7 +5,7 @@ import { requestVoiceToken, buildInterviewPrompt } from "@/lib/live-interview";
 import { formatLiveStartupError, logLiveDiagnostic, type LiveStartupStage } from "@/lib/live-interview-diagnostics";
 import { useServerFn } from "@tanstack/react-start";
 import { jobs } from "@/lib/data";
-import { useProgress } from "@/lib/progress";
+import { applyAward, useProgress } from "@/lib/progress";
 import { interviewTurn, interviewFeedback } from "@/lib/ai.functions";
 import { getValidSession } from "@/lib/supabase";
 import { UpgradeCta } from "@/components/UpgradeCta";
@@ -352,7 +352,13 @@ function Interview() {
     setBusy(true); setErr("");
     try {
       const r = await feedback({ data: { job: jobPayload(job), history: truncateHistory(history), accessToken: (await getValidSession())?.access_token } });
-      update((s) => ({ ...s, applications: s.applications.map((a) => (a.id === id ? { ...a, interview: r } : a)) }));
+      update((s) =>
+        applyAward(
+          { ...s, applications: s.applications.map((a) => (a.id === id ? { ...a, interview: r } : a)) },
+          "interview_complete",
+          { dedupeKey: `interview:${id}:${r.overall}`, label: `Interview complete — ${r.overall}/100` },
+        ),
+      );
       clearTranscript(id);
     } catch (e) { setErr(e instanceof Error ? e.message : "Error"); }
     finally { setBusy(false); }
