@@ -1,0 +1,28 @@
+# Dependabot: weekly dependency + GitHub Actions update PRs.
+# Minor/patch updates are grouped to keep PR volume reviewable; majors
+# arrive individually. Nothing auto-merges — CI (tests/lint/typecheck/
+# build + audit + gitleaks) must pass and a human merges.
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - "dependencies"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "ci"

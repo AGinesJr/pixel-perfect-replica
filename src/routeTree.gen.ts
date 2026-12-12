@@ -24,6 +24,7 @@ import { Route as ApplyIdRouteImport } from './routes/apply.$id'
 import { Route as InterviewIdRouteImport } from './routes/interview.$id'
 import { Route as JobsIndexRouteImport } from './routes/jobs.index'
 import { Route as JobsIdRouteImport } from './routes/jobs.$id'
+import { Route as ShareTokenRouteImport } from './routes/share.$token'
 import { Route as VerifySlugRouteImport } from './routes/verify.$slug'
 
 const IndexRoute = IndexRouteImport.update({
@@ -101,6 +102,11 @@ const JobsIdRoute = JobsIdRouteImport.update({
   path: '/jobs/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShareTokenRoute = ShareTokenRouteImport.update({
+  id: '/share/$token',
+  path: '/share/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifySlugRoute = VerifySlugRouteImport.update({
   id: '/verify/$slug',
   path: '/verify/$slug',
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/share/$token': typeof ShareTokenRoute
   '/verify/$slug': typeof VerifySlugRoute
   '/jobs/': typeof JobsIndexRoute
 }
@@ -140,6 +147,7 @@ export interface FileRoutesByTo {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/share/$token': typeof ShareTokenRoute
   '/verify/$slug': typeof VerifySlugRoute
   '/jobs': typeof JobsIndexRoute
 }
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/apply/$id': typeof ApplyIdRoute
   '/interview/$id': typeof InterviewIdRoute
   '/jobs/$id': typeof JobsIdRoute
+  '/share/$token': typeof ShareTokenRoute
   '/verify/$slug': typeof VerifySlugRoute
   '/jobs/': typeof JobsIndexRoute
 }
@@ -179,6 +188,7 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/share/$token'
     | '/verify/$slug'
     | '/jobs/'
   fileRoutesByTo: FileRoutesByTo
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/share/$token'
     | '/verify/$slug'
     | '/jobs'
   id:
@@ -215,6 +226,7 @@ export interface FileRouteTypes {
     | '/apply/$id'
     | '/interview/$id'
     | '/jobs/$id'
+    | '/share/$token'
     | '/verify/$slug'
     | '/jobs/'
   fileRoutesById: FileRoutesById
@@ -234,6 +246,7 @@ export interface RootRouteChildren {
   ApplyIdRoute: typeof ApplyIdRoute
   InterviewIdRoute: typeof InterviewIdRoute
   JobsIdRoute: typeof JobsIdRoute
+  ShareTokenRoute: typeof ShareTokenRoute
   VerifySlugRoute: typeof VerifySlugRoute
   JobsIndexRoute: typeof JobsIndexRoute
 }
@@ -345,6 +358,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JobsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/share/$token': {
+      id: '/share/$token'
+      path: '/share/$token'
+      fullPath: '/share/$token'
+      preLoaderRoute: typeof ShareTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify/$slug': {
       id: '/verify/$slug'
       path: '/verify/$slug'
@@ -370,6 +390,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApplyIdRoute: ApplyIdRoute,
   InterviewIdRoute: InterviewIdRoute,
   JobsIdRoute: JobsIdRoute,
+  ShareTokenRoute: ShareTokenRoute,
   VerifySlugRoute: VerifySlugRoute,
   JobsIndexRoute: JobsIndexRoute,
 }

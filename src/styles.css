@@ -264,3 +264,18 @@ iframe[src*="lovable.dev"][title*="badge" i] {
     transform: translate3d(0, 108vh, 0) rotate(var(--wp-confetti-rotate, 360deg));
   }
 }
+
+/* Print / save-as-PDF (share page): content only, no app chrome. */
+@media print {
+  header,
+  footer,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  main {
+    padding-bottom: 0 !important;
+  }
+}

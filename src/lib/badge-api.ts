@@ -15,7 +15,7 @@ import { getSupabaseConfig, getValidSession } from "@/lib/supabase";
  * page reads through the get_public_badge RPC, which returns safe columns
  * for a published badge addressed by its unguessable slug only — anon has
  * no table access, so published badges cannot be enumerated.
- * See supabase/migrations/20261212020000_tier2_badge.sql.
+ * See supabase/migrations/20261212020100_tier2_badge.sql.
  */
 type BadgeRow = {
   id: string;

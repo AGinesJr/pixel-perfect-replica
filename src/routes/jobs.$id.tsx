@@ -3,6 +3,7 @@ import { Building2, MapPin } from "lucide-react";
 import { employers, fmtSalary } from "@/lib/data";
 import { getPracticeJobById } from "@/lib/practice-jobs";
 import { useProgress } from "@/lib/progress";
+import { GuidedApplyPanel } from "@/components/GuidedApplyPanel";
 
 export const Route = createFileRoute("/jobs/$id")({
   loader: async ({ params }) => {
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/jobs/$id")({
 function JobPage() {
   const { job } = Route.useLoaderData();
   const emp = employers[job.employer] ?? { name: job.employer, tagline: "Fictional practice employer", size: "Practice scenario", hq: job.location, culture: "Simulated employer profile for interview rehearsal." };
-  const { state } = useProgress();
+  const { state, update } = useProgress();
   const jobApplications = state.applications.filter((application) => application.jobId === job.id);
   const applied = jobApplications[0];
   return (
@@ -60,6 +61,20 @@ function JobPage() {
         <div className="rounded-lg border bg-card p-5"><Building2 className="h-6 w-6 text-primary" /><h2 className="mt-3 font-semibold">{emp.name}</h2><p className="text-sm text-muted-foreground">{emp.tagline}</p><dl className="mt-4 space-y-2 text-sm"><div><dt className="text-muted-foreground">Size</dt><dd>{/\d/.test(emp.size) ? `${emp.size} employees` : emp.size}</dd></div><div><dt className="text-muted-foreground">Headquarters</dt><dd>{emp.hq}</dd></div><div><dt className="text-muted-foreground">Culture</dt><dd>{emp.culture}</dd></div></dl></div>
         <div className="rounded-lg border bg-card p-5 text-sm"><p className="font-semibold">Practice screening difficulty</p><div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map((number) => <span key={number} className={`h-2 flex-1 rounded ${number <= job.difficulty ? "bg-primary" : "bg-muted"}`} />)}</div><p className="mt-2 text-muted-foreground">Practice interview threshold: score {55 + job.difficulty * 5}/100. Fictional employer and role for rehearsal only.</p></div>
       </aside>
+      <div className="md:col-span-2">
+        <GuidedApplyPanel
+          job={{
+            title: job.title,
+            company: job.employer,
+            location: job.location,
+            description: job.summary,
+            required: [...job.required, ...job.preferred],
+            practice: true,
+          }}
+          state={state}
+          update={update}
+        />
+      </div>
     </div>
   );
 }

@@ -26,7 +26,7 @@ What ships in code (this branch):
 Supabase dashboard → SQL Editor → run, after the Tier 0 + Tier 1 migrations:
 
 ```
-supabase/migrations/20261212020000_tier2_badge.sql
+supabase/migrations/20261212020100_tier2_badge.sql
 ```
 
 It creates `public.badges` (RLS: owner read/write own rows, column grants so

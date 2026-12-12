@@ -7,6 +7,9 @@ import { getValidSession } from "@/lib/supabase";
 import { hasNextPage, liveJobBadge } from "@/lib/live-jobs";
 import { buildIndeedCompanyUrl, buildIndeedSearchUrl, INDEED_DISCLAIMER } from "@/lib/connectivity";
 import { SwipeShortlist } from "@/components/SwipeShortlist";
+import { GuidedApplyPanel } from "@/components/GuidedApplyPanel";
+import { applyTarget } from "@/lib/guided-apply";
+import { useProgress } from "@/lib/progress";
 
 export const Route = createFileRoute("/search-jobs")({
   head: () => ({
@@ -93,6 +96,8 @@ function SearchJobs() {
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
+  const { state: progress, update: updateProgress } = useProgress();
+  const [guidedOpen, setGuidedOpen] = useState<string | null>(null);
 
   async function loadJobs(nextPage = 1) {
     const id = ++requestId.current;
@@ -290,7 +295,7 @@ function SearchJobs() {
           const salary = formatSalary(job);
           const posted = formatPosted(job.pubDate);
           return (
-            <article key={job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`} className="flex min-w-0 flex-col rounded-xl border bg-card p-5 transition-shadow hover:shadow-sm">
+            <article key={job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`} className={`flex min-w-0 flex-col rounded-xl border bg-card p-5 transition-shadow hover:shadow-sm ${guidedOpen === (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`) ? "md:col-span-2" : ""}`}>
               <div className="flex items-start gap-3">
                 {job.companyLogo ? (
                   <img src={job.companyLogo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-lg border bg-background object-contain p-1" />
@@ -315,11 +320,30 @@ function SearchJobs() {
                   {job.categories?.slice(0, 2).map((category) => <span key={category} className="rounded bg-muted px-2 py-1">{category}</span>)}
                 </div>
               )}
-              <div className="mt-auto pt-5">
-                <a href={job.applicationLink} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+              <div className="mt-auto space-y-2 pt-5">
+                <a href={applyTarget({ title: job.title ?? "", company: job.companyName ?? "", location: job.location, url: job.applicationLink }).url} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
                   View listing &amp; apply <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
+                <button type="button" onClick={() => setGuidedOpen(guidedOpen === (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`) ? null : (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`))} className="inline-flex h-10 w-full items-center justify-center rounded-md border px-4 text-sm font-semibold hover:bg-muted" aria-expanded={guidedOpen === (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`)}>
+                  {guidedOpen === (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`) ? "Hide guided apply" : "Guided apply — drafts & checklist"}
+                </button>
               </div>
+              {guidedOpen === (job.guid || job.applicationLink || `${job.companyName}-${job.title}-${index}`) && (
+                <div className="mt-4">
+                  <GuidedApplyPanel
+                    job={{
+                      title: job.title ?? "Role",
+                      company: job.companyName ?? "",
+                      location: job.location,
+                      url: job.applicationLink,
+                      description: job.description || job.excerpt,
+                      required: job.categories ?? [],
+                    }}
+                    state={progress}
+                    update={updateProgress}
+                  />
+                </div>
+              )}
             </article>
           );
         })}

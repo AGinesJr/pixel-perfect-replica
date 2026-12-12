@@ -33,6 +33,12 @@ type CloudProfileRow = {
   state: string;
   zip_code: string;
   avatar_data_url: string;
+  // Tier 2 profile links; absent until the Tier 2 migration is applied.
+  linkedin_url?: string | null;
+  indeed_url?: string | null;
+  handshake_url?: string | null;
+  portfolio_url?: string | null;
+  share_profile_links?: boolean | null;
 };
 type CloudPracticeRow = {
   saved_jobs: string[];
@@ -240,6 +246,13 @@ export function reconcileCloudProgress(
       state: profile ? profile.state : local.state,
       zipCode: profile ? profile.zip_code : local.zipCode,
       avatarDataUrl: profile ? profile.avatar_data_url : local.avatarDataUrl,
+      // Pre-Tier-2-migration rows have no link columns: keep local values
+      // instead of wiping them on sync.
+      linkedinUrl: profile?.linkedin_url ?? local.linkedinUrl,
+      indeedUrl: profile?.indeed_url ?? local.indeedUrl,
+      handshakeUrl: profile?.handshake_url ?? local.handshakeUrl,
+      portfolioUrl: profile?.portfolio_url ?? local.portfolioUrl,
+      shareProfileLinks: profile?.share_profile_links ?? local.shareProfileLinks,
       saved: practice ? practice.saved_jobs : local.saved,
       applications: practice ? practice.applications : local.applications,
       tracker: practice?.tracker ?? local.tracker ?? [],
@@ -311,17 +324,33 @@ export async function saveCloudProgress(progress: ProgressState): Promise<void> 
     }));
   }
   await Promise.all([
-    restRequest("profiles", session, "POST", {
-      user_id: session.user.id,
-      display_name: progress.name.slice(0, 160),
-      resume_text: progress.resume.slice(0, 15000),
-      contact_email: progress.contactEmail.slice(0, 254),
-      phone: progress.phone.slice(0, 40),
-      city: progress.city.slice(0, 100),
-      state: progress.state.slice(0, 50),
-      zip_code: progress.zipCode.slice(0, 10),
-      avatar_data_url: progress.avatarDataUrl.slice(0, 400000),
-    }),
+    (async () => {
+      const base = {
+        user_id: session.user.id,
+        display_name: progress.name.slice(0, 160),
+        resume_text: progress.resume.slice(0, 15000),
+        contact_email: progress.contactEmail.slice(0, 254),
+        phone: progress.phone.slice(0, 40),
+        city: progress.city.slice(0, 100),
+        state: progress.state.slice(0, 50),
+        zip_code: progress.zipCode.slice(0, 10),
+        avatar_data_url: progress.avatarDataUrl.slice(0, 400000),
+      };
+      try {
+        await restRequest("profiles", session, "POST", {
+          ...base,
+          linkedin_url: progress.linkedinUrl.slice(0, 500),
+          indeed_url: progress.indeedUrl.slice(0, 500),
+          handshake_url: progress.handshakeUrl.slice(0, 500),
+          portfolio_url: progress.portfolioUrl.slice(0, 500),
+          share_profile_links: progress.shareProfileLinks,
+        });
+      } catch {
+        // Tier 2 migration not applied yet: save the legacy shape rather
+        // than failing the whole sync (links stay in this browser).
+        await restRequest("profiles", session, "POST", base);
+      }
+    })(),
     (async () => {
       const base = {
         user_id: session.user.id,
