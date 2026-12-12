@@ -4,6 +4,12 @@
 // service role), session starts are rate-limited per user, and CORS is an
 // allowlist instead of "*". Set ALLOWED_ORIGINS (comma-separated) in the
 // function secrets to override the defaults for a custom domain.
+//
+// Tier 3 daily rep: callers may pass { purpose: "daily_rep" } for the
+// 60-second question of the day. Entitlement, rate limit, and the
+// monthly cap are identical and fail-closed; only the reservation is
+// smaller (2 minutes instead of 15), matching the client's hard
+// 90-second session cap. Unknown purposes are rejected.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DEFAULT_ALLOWED_ORIGINS = [
@@ -43,7 +49,7 @@ const RATE_LIMIT = 6;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
-function rateLimited(userId: string): boolean {
+function rateLimited(userId: string, limit: number = RATE_LIMIT): boolean {
   const now = Date.now();
   const bucket = buckets.get(userId);
   if (!bucket || bucket.resetAt <= now) {
@@ -55,7 +61,7 @@ function rateLimited(userId: string): boolean {
     buckets.set(userId, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return false;
   }
-  if (bucket.count >= RATE_LIMIT) return true;
+  if (bucket.count >= limit) return true;
   bucket.count += 1;
   return false;
 }
@@ -77,6 +83,23 @@ Deno.serve(async (req: Request) => {
   if (origin && !allowedOrigins().includes(origin)) {
     return jsonResponse({ error: "Origin not allowed." }, 403);
   }
+
+  // Optional purpose; absent body = full interview (back-compat).
+  let purpose = "interview";
+  try {
+    const body = (await req.clone().json().catch(() => null)) as
+      | { purpose?: unknown }
+      | null;
+    if (body && body.purpose !== undefined) {
+      if (body.purpose !== "interview" && body.purpose !== "daily_rep") {
+        return jsonResponse({ error: "Unknown voice session purpose." }, 400);
+      }
+      purpose = body.purpose;
+    }
+  } catch {
+    // Unparseable body: treat as a plain interview request.
+  }
+  const reserveMinutes = purpose === "daily_rep" ? 2 : 15;
 
   try {
     const authorization = req.headers.get("Authorization");
@@ -156,8 +179,13 @@ Deno.serve(async (req: Request) => {
     }
 
     // Session-start rate limit BEFORE reserving minutes: checking after
-    // the reserve burned 15 cap-minutes on every 429.
-    if (rateLimited(data.user.id)) {
+    // the reserve burned cap-minutes on every 429. Daily reps get their
+    // own smaller bucket so rep retries cannot eat interview starts.
+    if (
+      purpose === "daily_rep"
+        ? rateLimited(`${data.user.id}:daily_rep`, 3)
+        : rateLimited(data.user.id)
+    ) {
       return jsonResponse(
         { error: "Voice session limit reached for now. Try again later." },
         429,
@@ -165,8 +193,9 @@ Deno.serve(async (req: Request) => {
     }
 
     // Monthly voice-minute caps (Tier 1.16): Pro 180, Student/Semester 90.
-    // Reserve a 15-minute session up front; fail closed when the usage
-    // store is unavailable so credits cannot burn unbounded.
+    // Reserve the session up front (15 min interview / 2 min daily rep);
+    // fail closed when the usage store is unavailable so credits cannot
+    // burn unbounded.
     const capMinutes = row?.plan_kind === "student" || row?.plan_kind === "semester" ? 90 : 180;
     const month = new Date().toISOString().slice(0, 7);
     const { data: usageRows, error: usageError } = await admin
@@ -180,7 +209,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Voice interviews are not available right now." }, 503);
     }
     const used = usageRows?.[0]?.minutes_reserved ?? 0;
-    if (used + 15 > capMinutes) {
+    if (used + reserveMinutes > capMinutes) {
       return jsonResponse(
         {
           error: `You have used your ${capMinutes} voice minutes for this month. They reset next month.`,
@@ -193,7 +222,7 @@ Deno.serve(async (req: Request) => {
       {
         user_id: data.user.id,
         month,
-        minutes_reserved: used + 15,
+        minutes_reserved: used + reserveMinutes,
         sessions: (usageRows?.[0]?.sessions ?? 0) + 1,
         updated_at: new Date().toISOString(),
       },
@@ -228,7 +257,7 @@ Deno.serve(async (req: Request) => {
         })
         .eq("user_id", data.user.id)
         .eq("month", month)
-        .eq("minutes_reserved", used + 15);
+        .eq("minutes_reserved", used + reserveMinutes);
     };
 
     if (!elevenLabsResponse.ok) {

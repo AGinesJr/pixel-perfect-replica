@@ -10,6 +10,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { getMyEntitlement } from "@/lib/billing.functions";
 import { getValidSession } from "@/lib/supabase";
 import { JobCard } from "@/components/JobCard";
+import { DailyRepCard } from "@/components/DailyRepCard";
+import { WeeklyRecapCard } from "@/components/WeeklyRecapCard";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -191,6 +193,11 @@ function Dashboard() {
             </Link>
           )}
         </article>
+      </section>
+
+      <section aria-label="Daily rep and weekly recap" className="mt-6 grid gap-4 lg:grid-cols-2">
+        <DailyRepCard state={state} update={update} />
+        <WeeklyRecapCard state={state} />
       </section>
 
       <section className="mt-8">
