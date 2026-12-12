@@ -27,8 +27,19 @@ type TokenDeps = {
   supabaseKey?: string | undefined;
 };
 
-/** Requests a short-lived ElevenLabs WebRTC token from the deployed Supabase function. */
-export async function requestVoiceToken(deps: TokenDeps = {}): Promise<{ token: string; userId: string }> {
+export type VoicePurpose = "interview" | "daily_rep";
+
+/**
+ * Requests a short-lived ElevenLabs WebRTC token from the deployed
+ * Supabase function. The function enforces Pro entitlement and the
+ * monthly voice-minute cap server-side (fail-closed); `purpose` only
+ * selects the reservation size — a 60-second daily rep reserves
+ * 2 minutes instead of a full interview's 15.
+ */
+export async function requestVoiceToken(
+  deps: TokenDeps = {},
+  purpose: VoicePurpose = "interview",
+): Promise<{ token: string; userId: string }> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const url = (deps.supabaseUrl ?? (import.meta.env["VITE_SUPABASE_URL"] as string | undefined))?.replace(/\/$/, "");
   const key = deps.supabaseKey ??
@@ -49,7 +60,7 @@ export async function requestVoiceToken(deps: TokenDeps = {}): Promise<{ token: 
         apikey: key,
         "Content-Type": "application/json",
       },
-      body: "{}",
+      body: JSON.stringify(purpose === "daily_rep" ? { purpose } : {}),
     });
   } catch {
     throw new LiveInterviewError("Couldn't reach the voice service. Check your connection and try again.", "network");
